@@ -260,6 +260,146 @@ struct ThemePalette: Identifiable, Equatable {
         flair: .hardware,
         panel: rgb(0x0C0C0E), ledWell: rgb(0x050506), accentBright: rgb(0xC7C7CC))
 
+    // MARK: Light hardware finishes
+    //
+    // Daylight counterparts to the shipping metals. The rule that makes
+    // them work (from the faceplate proposals): LED wells stay near-black —
+    // like real silver-faced gear — so the display system ports untouched.
+    // dimInk stays nil so MicroLabel falls back to .primary, which the
+    // light color scheme flips to dark engraved legends.
+
+    /// Light of Titanium Brushed: clear-anodized face, warm amber displays.
+    static let aluminum = ThemePalette(
+        id: "Aluminum", gold: rgb(0xE08800), blue: rgb(0xCFCAC1),
+        navy: rgb(0xD6D2CA), surface: rgb(0xEFECE5), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xC7C2B9), ledWell: rgb(0x16130E), accentBright: rgb(0xFF9F0A),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0xBDB8AE), stepOffDeep: rgb(0xB0AB9F),
+        emptySlotFill: rgb(0xC0BBB1))
+
+    /// Light of Console Brass: cream desk metal, brass legends.
+    static let ivoryConsole = ThemePalette(
+        id: "Ivory Console", gold: rgb(0xA97F1F), blue: rgb(0xE2D9C4),
+        navy: rgb(0xE9E1CE), surface: rgb(0xF7F1E2), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xDCD2BB), ledWell: rgb(0x171207), accentBright: rgb(0xD4A93C),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0xD2C7AD), stepOffDeep: rgb(0xC6BA9E),
+        emptySlotFill: rgb(0xD6CCB4))
+
+    /// Light of Obsidian Ice: cold stainless, ice-blue displays.
+    static let arcticSteel = ThemePalette(
+        id: "Arctic Steel", gold: rgb(0x0E86C8), blue: rgb(0xD4D9DE),
+        navy: rgb(0xDDE1E5), surface: rgb(0xF2F4F6), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xCDD2D8), ledWell: rgb(0x0A0E14), accentBright: rgb(0x64D2FF),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0xC3C9CF), stepOffDeep: rgb(0xB6BDC4),
+        emptySlotFill: rgb(0xC8CED4))
+
+    /// Light of Rose Aluminum: blush-anodized, rose displays.
+    static let roseQuartz = ThemePalette(
+        id: "Rose Quartz", gold: rgb(0xC4576E), blue: rgb(0xDFD4D4),
+        navy: rgb(0xE6DCDC), surface: rgb(0xF5EEEE), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xD8CCCC), ledWell: rgb(0x150E10), accentBright: rgb(0xF08FA4),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0xCEC1C1), stepOffDeep: rgb(0xC1B3B3),
+        emptySlotFill: rgb(0xD2C6C6))
+
+    /// Light of Tidal: pale seafoam chassis, teal sonar displays.
+    static let seafoamDesk = ThemePalette(
+        id: "Seafoam Desk", gold: rgb(0x0FA08C), blue: rgb(0xCFDAD5),
+        navy: rgb(0xD8E2DE), surface: rgb(0xF0F5F3), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xC8D4CF), ledWell: rgb(0x0A1210), accentBright: rgb(0x2DE0C8),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0xBECBC5), stepOffDeep: rgb(0xB1BFB8),
+        emptySlotFill: rgb(0xC3CFC9))
+
+    /// Light of Carbon: matte paper white, one amber dot of heat. The
+    /// Braun one — flat, no glow, quiet.
+    static let galleryWhite = ThemePalette(
+        id: "Gallery White", gold: rgb(0xF08C00), blue: rgb(0xE4E1DA),
+        navy: rgb(0xECEAE4), surface: rgb(0xFAF9F5), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xDFDCD4), ledWell: rgb(0x121110), accentBright: rgb(0xFFA51F),
+        stepOff: rgb(0xD5D2C9), stepOffDeep: rgb(0xC9C5BB),
+        emptySlotFill: rgb(0xD9D6CD))
+
+    // MARK: Old-gear tributes (no trademarks)
+
+    /// After the FET limiter: black brushed steel, warm meter-lamp glow.
+    /// (The painted blue band would need a chassis-stripe token — deferred.)
+    static let blueStripe = ThemePalette(
+        id: "Blue Stripe", gold: rgb(0xFFC96B), blue: rgb(0x191B20),
+        navy: rgb(0x141518), surface: rgb(0x262930), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x101114), ledWell: rgb(0x0A0806), accentBright: rgb(0xFFE0A0),
+        texture: .brushed, hotLEDs: true,
+        dimInk: rgb(0xF2ECDC),
+        stepOff: rgb(0x111216), stepOffDeep: rgb(0x0B0C0F),
+        emptySlotFill: rgb(0x0F1013))
+
+    /// After the opto compressor: cream enamel, oxide-brown legends,
+    /// tungsten VU warmth. Light, and deliberately not hot — meter lamps
+    /// glow inward, not out.
+    static let opticalCream = ThemePalette(
+        id: "Optical Cream", gold: rgb(0xC87F2E), blue: rgb(0xDFD4B8),
+        navy: rgb(0xE6DCC2), surface: rgb(0xF3ECD8), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xD9CDAE), ledWell: rgb(0x191307), accentBright: rgb(0xE8A84E),
+        texture: .brushed,
+        stepOff: rgb(0xCFC2A2), stepOffDeep: rgb(0xC2B494),
+        emptySlotFill: rgb(0xD3C7A8))
+
+    /// After the 1980 drum box: charcoal rubber, signal-orange heat.
+    /// (The famous four-color pad row would need per-bank pad tints —
+    /// deferred with the stripe token.)
+    static let eightOhEight = ThemePalette(
+        id: "Eight-Oh-Eight", gold: rgb(0xFF5A1F), blue: rgb(0x19191B),
+        navy: rgb(0x1B1B1D), surface: rgb(0x2C2C2F), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x131315), ledWell: rgb(0x120705), accentBright: rgb(0xFF8A50),
+        hotLEDs: true,
+        dimInk: rgb(0xEFE9DC),
+        stepOff: rgb(0x121214), stepOffDeep: rgb(0x0C0C0E),
+        emptySlotFill: rgb(0x101012))
+
+    /// After its 1983 successor: silver face, safety orange, flat plastic.
+    static let nineOhNine = ThemePalette(
+        id: "Nine-Oh-Nine", gold: rgb(0xE8641C), blue: rgb(0xCCC9C0),
+        navy: rgb(0xD5D2C9), surface: rgb(0xEFEDE6), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xC6C3BA), ledWell: rgb(0x140B06), accentBright: rgb(0xFF8A3C),
+        hotLEDs: true,
+        stepOff: rgb(0xBCB8AE), stepOffDeep: rgb(0xAFABA0),
+        emptySlotFill: rgb(0xC0BCB2))
+
+    /// After the 12-bit sampler: putty gray, cobalt silkscreen. (Its red
+    /// seven-segment displays want a display hue split from the accent —
+    /// deferred; cobalt displays until then.)
+    static let twelveHundred = ThemePalette(
+        id: "Twelve-Hundred", gold: rgb(0x2E4E9E), blue: rgb(0xC1BBAD),
+        navy: rgb(0xC9C4B6), surface: rgb(0xE8E3D6), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xBBB5A6), ledWell: rgb(0x0E0C14), accentBright: rgb(0x6C8AE8),
+        hotLEDs: true,
+        stepOff: rgb(0xB1AB9C), stepOffDeep: rgb(0xA49E8E),
+        emptySlotFill: rgb(0xB5AFA0))
+
+    /// After the 1971 semi-modular's first run: blue-gray crinkle housing,
+    /// tangerine accents. The family's first mid-tone chassis.
+    static let greyMeanie = ThemePalette(
+        id: "Grey Meanie", gold: rgb(0xF2762E), blue: rgb(0x434C55),
+        navy: rgb(0x49525C), surface: rgb(0x5A646F), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x3D454E), ledWell: rgb(0x0B0D10), accentBright: rgb(0xFFA063),
+        dimInk: rgb(0xEDEBE4),
+        stepOff: rgb(0x39414A), stepOffDeep: rgb(0x313943),
+        emptySlotFill: rgb(0x373F48))
+
     /// Deep violet with hot pink accent.
     static let synthwave = ThemePalette(
         id: "Synthwave", gold: rgb(0xFF2D95), blue: rgb(0x241247),
@@ -338,16 +478,23 @@ struct ThemePalette: Identifiable, Equatable {
         id: "Starlight", gold: rgb(0x8E7440), blue: rgb(0xEAE4D8),
         navy: rgb(0xF7F4EE), surface: rgb(0xFFFFFF), isLight: true, flair: .swirl)
 
-    /// The shipping list: twenty hardware-family finishes, ordered by hue —
-    /// neutrals, warm metals, greens, blues, violets, pinks. The legacy
-    /// WVU/classic palettes above stay defined but unlisted — restore any
-    /// of them by adding it back here (saved ids that aren't listed fall
-    /// back to Titanium Brushed via `named`).
+    /// The shipping list: thirty-two hardware-family finishes — the twenty
+    /// dark metals ordered by hue (neutrals, warm metals, greens, blues,
+    /// violets, pinks), then the six light finishes, then the six old-gear
+    /// tributes. The legacy WVU/classic palettes above stay defined but
+    /// unlisted — restore any of them by adding it back here (saved ids
+    /// that aren't listed fall back to Titanium Brushed via `named`).
     static let all: [ThemePalette] = [
         titaniumBrushed, carbon, obsidianIce, brushedSteel, blackout,
         redline, modularYellow, copperline, fieldOlive, consoleBrass,
         walnutIvory, oxblood, vintageVU, acidBox, tidal,
         studioSlate, rackCobalt, ultraviolet, synthwaveSteel, roseAluminum,
+        // Light finishes
+        aluminum, ivoryConsole, arcticSteel, roseQuartz, seafoamDesk,
+        galleryWhite,
+        // Old-gear tributes
+        blueStripe, opticalCream, eightOhEight, nineOhNine, twelveHundred,
+        greyMeanie,
     ]
 
     static func named(_ id: String?) -> ThemePalette {
@@ -426,7 +573,11 @@ struct BrushedGrain: View {
 
     var body: some View {
         Canvas { ctx, size in
-            let ink = Color(red: 1, green: 248 / 255, blue: 230 / 255)
+            // Warm-white hairlines catch the light on dark metal; on light
+            // metal the grain is the shadow side, so the lines go dark.
+            let ink = (ThemeStore.shared.current.isLight
+                       ? Color.black
+                       : Color(red: 1, green: 248 / 255, blue: 230 / 255))
                 .opacity(lineAlpha)
             if vertical {
                 var x: CGFloat = 0
@@ -457,6 +608,10 @@ struct MPCPadSurface: View {
     var corner: CGFloat = 10
 
     var body: some View {
+        // Light chassis: soften the machined black edge and the drop
+        // shadow — a 60% black border on ivory rubber reads as a marker
+        // outline, not an edge.
+        let light = ThemeStore.shared.current.isLight
         RoundedRectangle(cornerRadius: corner)
             .fill(pressed ? Color.wvuGold : Color.wvuSurface)
             .overlay {
@@ -470,14 +625,14 @@ struct MPCPadSurface: View {
                     .fill(LinearGradient(
                         colors: [.white.opacity(pressed ? 0.08 : 0.14),
                                  .clear,
-                                 .black.opacity(pressed ? 0.32 : 0.35)],
+                                 .black.opacity(light ? 0.10 : (pressed ? 0.32 : 0.35))],
                         startPoint: .top, endPoint: .bottom))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: corner)
                     .strokeBorder(
                         selected ? AnyShapeStyle(Color.wvuGold)
-                                 : AnyShapeStyle(Color.black.opacity(0.6)),
+                                 : AnyShapeStyle(Color.black.opacity(light ? 0.28 : 0.6)),
                         lineWidth: selected ? 2 : 1)
             )
             .overlay(
@@ -488,7 +643,7 @@ struct MPCPadSurface: View {
                         colors: [.white.opacity(pressed ? 0.06 : 0.14), .clear],
                         startPoint: .top, endPoint: .center), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(pressed ? 0.2 : 0.5),
+            .shadow(color: .black.opacity(light ? (pressed ? 0.12 : 0.28) : (pressed ? 0.2 : 0.5)),
                     radius: pressed ? 2 : 5, y: pressed ? 1 : 4)
     }
 }
@@ -550,13 +705,16 @@ struct WVUBackground: View {
                            startRadius: span * 0.5, endRadius: span * 1.15)
             if palette.texture == .brushed {
                 // Brushed metal: horizontal hairline grain plus one diagonal
-                // sheen band (~115°) across the chassis.
+                // sheen band (~115°) across the chassis. On light metal the
+                // band reads as shade, not shine.
                 BrushedGrain()
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.30),
-                        .init(color: Color(red: 1, green: 248 / 255, blue: 230 / 255)
-                            .opacity(0.05), location: 0.46),
+                        .init(color: palette.isLight
+                                ? Color.black.opacity(0.04)
+                                : Color(red: 1, green: 248 / 255, blue: 230 / 255)
+                                    .opacity(0.05), location: 0.46),
                         .init(color: .clear, location: 0.60),
                     ],
                     startPoint: UnitPoint(x: 0.15, y: 0),

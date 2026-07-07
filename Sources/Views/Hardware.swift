@@ -40,27 +40,31 @@ struct KeycapSurface: View {
     var corner: CGFloat = 7
 
     var body: some View {
+        // Light chassis: machined edges and shadows drop to roughly half
+        // weight — hard 60% black outlines read as ink on pale keycaps.
+        let light = ThemeStore.shared.current.isLight
         RoundedRectangle(cornerRadius: corner)
             .fill(Color.wvuSurface)
-            .brightness(active ? 0.07 : 0)
+            .brightness(active ? (light ? -0.04 : 0.07) : 0)
             .overlay(
                 RoundedRectangle(cornerRadius: corner)
                     .fill(LinearGradient(
-                        colors: [.white.opacity(0.07), .clear, .black.opacity(0.16)],
+                        colors: [.white.opacity(0.07), .clear,
+                                 .black.opacity(light ? 0.08 : 0.16)],
                         startPoint: .top, endPoint: .bottom))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: corner)
-                    .strokeBorder(Color.black.opacity(0.6), lineWidth: 1)
+                    .strokeBorder(Color.black.opacity(light ? 0.28 : 0.6), lineWidth: 1)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: corner)
                     .inset(by: 1)
                     .strokeBorder(LinearGradient(
-                        colors: [.white.opacity(0.14), .clear],
+                        colors: [.white.opacity(light ? 0.5 : 0.14), .clear],
                         startPoint: .top, endPoint: .center), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.4), radius: 2, y: 2)
+            .shadow(color: .black.opacity(light ? 0.22 : 0.4), radius: 2, y: 2)
     }
 }
 
@@ -161,21 +165,23 @@ struct PanelSurface: View {
     var shadowed = true
 
     var body: some View {
+        // Light chassis: panel edges soften the same way keycaps do.
+        let light = ThemeStore.shared.current.isLight
         let base = RoundedRectangle(cornerRadius: corner)
             .fill(Color.wvuPanel)
             .overlay(
                 RoundedRectangle(cornerRadius: corner)
-                    .strokeBorder(Color.black.opacity(0.7), lineWidth: 1)
+                    .strokeBorder(Color.black.opacity(light ? 0.25 : 0.7), lineWidth: 1)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: corner)
                     .inset(by: 1)
                     .strokeBorder(LinearGradient(
-                        colors: [.white.opacity(0.05), .clear],
+                        colors: [.white.opacity(light ? 0.45 : 0.05), .clear],
                         startPoint: .top, endPoint: .center), lineWidth: 1)
             )
         if shadowed {
-            base.shadow(color: .black.opacity(0.4), radius: 12, y: 5)
+            base.shadow(color: .black.opacity(light ? 0.18 : 0.4), radius: 12, y: 5)
         } else {
             base
         }
