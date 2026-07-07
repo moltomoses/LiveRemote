@@ -254,7 +254,8 @@ struct PadsView: View {
             MicroLabel("Repeat")
             HStack(spacing: 5) {
                 ArpToggle(style: .repeatAll)
-                ArpRateChip(showsCycleControls: false)
+                // Bottom of the rail — the panel must open upward
+                ArpRateChip(showsCycleControls: false, arrowEdge: .bottom)
             }
         }
         .padding(14)

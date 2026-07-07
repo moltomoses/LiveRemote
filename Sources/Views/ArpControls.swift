@@ -24,9 +24,14 @@ struct ArpToggle: View {
 
 /// LED chip showing the current rate; tapping opens the settings popover.
 /// `.cycle` surfaces also get direction and octave-span controls.
+/// `arrowEdge` is the popover-arrow side: `.top` opens the panel below the
+/// chip (header placements); pass `.bottom` when the chip sits near the
+/// screen bottom (the Pads rail) so the panel opens upward instead of
+/// landing offscreen — iOS honours the requested edge rather than flipping.
 struct ArpRateChip: View {
     @Environment(ArpEngine.self) private var arp
     let showsCycleControls: Bool
+    var arrowEdge: Edge = .top
     @State private var showSettings = false
 
     var body: some View {
@@ -38,7 +43,7 @@ struct ArpRateChip: View {
                 .frame(width: 48, height: 32)
                 .background(LEDWell(corner: 6))
         }
-        .popover(isPresented: $showSettings, arrowEdge: .top) {
+        .popover(isPresented: $showSettings, arrowEdge: arrowEdge) {
             ArpSettingsPopover(showsCycleControls: showsCycleControls)
                 .presentationCompactAdaptation(.popover)
         }
