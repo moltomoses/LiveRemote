@@ -11,11 +11,11 @@ import CoreMIDI
 ///
 /// The clock is the sequencer's proven scheme: a dedicated queue with
 /// absolute deadlines (UI work never drags timing) and timestamp-scheduled
-/// sends that RTP-MIDI honours on the Mac. The lookahead is 80 ms, not the
-/// sequencer's 250 ms: an arp is played live, so the constant offset is
-/// felt as touch latency — 80 ms stays playable and still absorbs typical
-/// Wi-Fi jitter (worst-case bursts may wobble a step; the alternative is a
-/// mushy instrument). Tunable via the "arpLookahead" default.
+/// sends that RTP-MIDI honours on the Mac. Unlike the sequencer's fixed
+/// 250 ms lookahead, the margin adapts to the step rate (see
+/// `lookahead(interval:)`) — an arp is played live, so margin is felt as
+/// touch latency on the roll's onset, but too little margin lets Wi-Fi
+/// jitter smear steps into each other.
 @Observable
 final class ArpEngine {
     // Wired up by the app at launch.
@@ -126,9 +126,20 @@ final class ArpEngine {
     private var nextDeadline: DispatchTime = .now()
     private var generation = 0   // invalidates queued ticks after stop
 
-    private var lookahead: Double {
+    /// Scheduling margin for one step. Stamps must beat Wi-Fi delivery
+    /// jitter (measured up to ~±145 ms on this rig — the reason the
+    /// sequencer sits at 250 ms), but an arp is played live, so margin is
+    /// felt as latency on the roll's onset. The original fixed 80 ms left
+    /// up to ~65 ms of lateness un-absorbed — over half a 1/16 step, an
+    /// audible stutter. Now one full step, clamped: the most margin that
+    /// keeps a late packet from smearing into the following step, with a
+    /// 100 ms floor for very fast rates and a 250 ms (sequencer-grade)
+    /// ceiling where slow rates mask the onset delay anyway. Tunable via
+    /// the "arpLookahead" default.
+    private func lookahead(interval: Double) -> Double {
         let v = UserDefaults.standard.double(forKey: "arpLookahead")
-        return v == 0 ? 0.08 : v
+        if v > 0 { return v }
+        return min(0.25, max(0.10, interval))
     }
 
     private func syncHeld() {
@@ -211,7 +222,7 @@ final class ArpEngine {
 
         // Re-read every tick so tempo and rate changes apply live
         let interval = Self.rates[rateIndex].beats * 60.0 / Double(max(tempo(), 20))
-        let look = lookahead
+        let look = lookahead(interval: interval)
         let baseNanos = nextDeadline.uptimeNanoseconds + UInt64(look * 1_000_000_000)
         let stepHost = midi?.hostTime(uptimeNanos: baseNanos) ?? 0
         // Just shy of the step so back-to-back hits re-articulate; floor of
