@@ -100,9 +100,19 @@ struct PadsView: View {
                 VStack(spacing: 8) {
                     HStack { bankControls; Spacer() }
                     HStack(spacing: 8) { velocityEditor }
+                    HStack(spacing: 8) {
+                        ArpControlCluster(label: "Repeat", style: .repeatAll)
+                        Spacer()
+                    }
                 }
             } else {
-                HStack { bankControls; Spacer(); velocityEditor }
+                HStack {
+                    bankControls
+                    Spacer()
+                    ArpControlCluster(label: "Repeat", style: .repeatAll)
+                    Spacer()
+                    velocityEditor
+                }
             }
         }
         .padding(.horizontal)
@@ -240,6 +250,12 @@ struct PadsView: View {
             MicroLabel("Mode")
             HardwareToggle(selection: $chordMode,
                            options: [(false, "Drums"), (true, "Chords")])
+
+            MicroLabel("Repeat")
+            HStack(spacing: 5) {
+                ArpToggle(style: .repeatAll)
+                ArpRateChip(showsCycleControls: false)
+            }
         }
         .padding(14)
     }
@@ -289,6 +305,7 @@ struct PadsView: View {
 
 private struct PadButton: View {
     @Environment(MIDIEngine.self) private var midi
+    @Environment(ArpEngine.self) private var arp
     let note: Int
     let sampleName: String?
     /// Shown instead of a sample name on non-drum tracks — the instrument
@@ -304,17 +321,24 @@ private struct PadButton: View {
     private func fire() {
         onPlay()
         Haptics.pad(intensity: CGFloat(velocity) / 127)
-        midi.noteOn(UInt8(note), velocity: velocity)
+        if arp.padRepeatOn {
+            arp.noteOn(UInt8(note), velocity: velocity, style: .repeatAll)
+        } else {
+            midi.noteOn(UInt8(note), velocity: velocity)
+        }
         noteOnTime = Date()
     }
 
     /// Releases with a minimum 80 ms gate so feather-light taps still give
-    /// gated/choked samples something to play.
+    /// gated/choked samples something to play. (Repeat-routed hits skip the
+    /// gate dance — the engine owns their note-offs.)
     private func release() {
         let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
         noteOnTime = nil
         let n = UInt8(note)
-        if elapsed < 0.08 {
+        if arp.padRepeatOn {
+            arp.noteOff(n)
+        } else if elapsed < 0.08 {
             DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
                 midi.noteOff(n)
             }
@@ -397,6 +421,7 @@ private struct PadButton: View {
 /// touch-down via the shared UIKit press overlay.
 private struct ChordPlayPad: View {
     @Environment(MIDIEngine.self) private var midi
+    @Environment(ArpEngine.self) private var arp
     let chord: StoredChord?
     let velocity: UInt8
     let size: CGFloat
@@ -445,8 +470,15 @@ private struct ChordPlayPad: View {
     private func fire() {
         guard let chord else { return }
         Haptics.pad(intensity: CGFloat(velocity) / 127)
-        for n in chord.notes {
-            midi.noteOn(UInt8(min(n, 127)), velocity: velocity)
+        if arp.padRepeatOn {
+            // Note repeat retriggers the whole chord each step
+            for n in chord.notes {
+                arp.noteOn(UInt8(min(n, 127)), velocity: velocity, style: .repeatAll)
+            }
+        } else {
+            for n in chord.notes {
+                midi.noteOn(UInt8(min(n, 127)), velocity: velocity)
+            }
         }
         noteOnTime = Date()
     }
@@ -456,7 +488,9 @@ private struct ChordPlayPad: View {
         let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
         noteOnTime = nil
         let notes = chord.notes.map { UInt8(min($0, 127)) }
-        if elapsed < 0.08 {
+        if arp.padRepeatOn {
+            for n in notes { arp.noteOff(n) }
+        } else if elapsed < 0.08 {
             DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
                 for n in notes { midi.noteOff(n) }
             }

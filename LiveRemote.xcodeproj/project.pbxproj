@@ -11,6 +11,7 @@
 		2D0237F03E8E465BC546C35C /* PadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0788CDC22A683AF6503E050 /* PadsView.swift */; };
 		34DE91F14BB4CF01706D1F0B /* OSCMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C586CCAD6E7B2C5F072EFF24 /* OSCMessage.swift */; };
 		365FBE404D6359CC4C2EA062 /* CommandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48BE89C6315CDA0A117C2554 /* CommandsView.swift */; };
+		4491E356518D1D94DE41E642 /* ArpEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB291C184F3652438514B123 /* ArpEngine.swift */; };
 		45DE6E980114503B83C23370 /* OSCClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 846F1E37F1E43D4F5BD4C054 /* OSCClient.swift */; };
 		4604D5ED4431FE5C06E9CD71 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02E5E547274093F01956FA31 /* Theme.swift */; };
 		5C63E6164BE9AE010D64779B /* MIDIEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DE64572B89E04526D793737 /* MIDIEngine.swift */; };
@@ -30,6 +31,7 @@
 		DCBDA64CE9FC55103AEA8A10 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = DECB20B0DDF7805995E8FD79 /* Haptics.swift */; };
 		F0AC058B915F88EFEF9DAB60 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE3B482FC74DE01E5D203D83 /* ContentView.swift */; };
 		F50EADB9FEE3AC972E5642CB /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E78A5E5505014C105953B744 /* SessionView.swift */; };
+		FB8AF47389645960640FC744 /* ArpControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB225B8EE8B6FC0BDAD0C2A /* ArpControls.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -49,6 +51,7 @@
 		C9E218E29371780A178FD67E /* SequencerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerEngine.swift; sourceTree = "<group>"; };
 		CAFC203947DF41AE27A48FA5 /* Hardware.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hardware.swift; sourceTree = "<group>"; };
 		CB3E2FEEB71751BBBDAD74D2 /* ConnectionStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionStatus.swift; sourceTree = "<group>"; };
+		DAB225B8EE8B6FC0BDAD0C2A /* ArpControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArpControls.swift; sourceTree = "<group>"; };
 		DC5CA7B90C73B091A7E95A24 /* KeysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeysView.swift; sourceTree = "<group>"; };
 		DECB20B0DDF7805995E8FD79 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		DF9EE2247982ECB01EF9511A /* LiveRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveRemoteApp.swift; sourceTree = "<group>"; };
@@ -56,6 +59,7 @@
 		E5AB7570C0C0260AB3CC3903 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		E6C572EF6FEB4D40AAABAF98 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		E78A5E5505014C105953B744 /* SessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionView.swift; sourceTree = "<group>"; };
+		EB291C184F3652438514B123 /* ArpEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArpEngine.swift; sourceTree = "<group>"; };
 		EF78AF4BA94D4782D2A83EF3 /* HelpSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpSystem.swift; sourceTree = "<group>"; };
 		F568F6250AA33043B8C2498B /* LiveRemote.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = LiveRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -72,6 +76,7 @@
 		0AA2267E54AE03270B051887 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				DAB225B8EE8B6FC0BDAD0C2A /* ArpControls.swift */,
 				C5A3C2F3DC3D5A173470950B /* BrowserView.swift */,
 				48BE89C6315CDA0A117C2554 /* CommandsView.swift */,
 				CB3E2FEEB71751BBBDAD74D2 /* ConnectionStatus.swift */,
@@ -114,6 +119,7 @@
 		FBDB7ABF9CB6A69BB956B04D /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				EB291C184F3652438514B123 /* ArpEngine.swift */,
 				DECB20B0DDF7805995E8FD79 /* Haptics.swift */,
 				BFA728AEE081D2970CE24158 /* LiveController.swift */,
 				8DE64572B89E04526D793737 /* MIDIEngine.swift */,
@@ -196,6 +202,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FB8AF47389645960640FC744 /* ArpControls.swift in Sources */,
+				4491E356518D1D94DE41E642 /* ArpEngine.swift in Sources */,
 				224A8CBC77B1F088CBF40A77 /* BrowserView.swift in Sources */,
 				365FBE404D6359CC4C2EA062 /* CommandsView.swift in Sources */,
 				C4C33E8CD9CDBD9687BAF126 /* ConnectionStatus.swift in Sources */,

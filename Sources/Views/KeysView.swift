@@ -158,6 +158,7 @@ struct KeysView: View {
                 Spacer()
             }
             HStack(spacing: 8) {
+                ArpControlCluster(label: "Arp", style: .cycle)
                 compactHint
                 Spacer()
                 MicroLabel("Vel")
@@ -202,6 +203,11 @@ struct KeysView: View {
             HardwareToggle(selection: $editMode,
                            options: [(false, "Play"), (true, "Edit")])
                     .helpTap(.keysMode)
+
+            MicroLabel("Arp")
+                .padding(.leading, 8)
+            ArpToggle(style: .cycle)
+            ArpRateChip(showsCycleControls: true)
 
             Spacer()
             editHint
@@ -371,6 +377,7 @@ private struct KeyZone: Equatable {
 /// playing, UIKit never does. Sliding a finger across keys glisses.
 private struct PianoKeyboard: View {
     @Environment(MIDIEngine.self) private var midi
+    @Environment(ArpEngine.self) private var arp
     let baseNote: Int
     let velocity: UInt8
     let markedNotes: Set<Int>
@@ -434,17 +441,24 @@ private struct PianoKeyboard: View {
         noteOnTimes[note] = Date()
         onStrike(note)
         Haptics.key(intensity: CGFloat(velocity) / 127)
-        midi.noteOn(UInt8(note), velocity: velocity)
+        if arp.keysArpOn {
+            arp.noteOn(UInt8(note), velocity: velocity, style: .cycle)
+        } else {
+            midi.noteOn(UInt8(note), velocity: velocity)
+        }
     }
 
     /// Releases with a minimum 80 ms gate so feather-light taps still give
-    /// gated/choked samples something to play.
+    /// gated/choked samples something to play. (Arp-routed notes skip the
+    /// gate dance — the engine owns their note-offs.)
     private func up(_ note: Int) {
         pressedNotes.remove(note)
         let elapsed = noteOnTimes[note].map { Date().timeIntervalSince($0) } ?? 0
         noteOnTimes[note] = nil
         let n = UInt8(note)
-        if elapsed < 0.08 {
+        if arp.keysArpOn {
+            arp.noteOff(n)
+        } else if elapsed < 0.08 {
             DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
                 midi.noteOff(n)
             }
@@ -606,6 +620,7 @@ private final class KeyTouchView: UIView {
 
 private struct ChordPad: View {
     @Environment(MIDIEngine.self) private var midi
+    @Environment(ArpEngine.self) private var arp
     let chord: StoredChord?
     let editMode: Bool
     let capturing: Bool
@@ -724,8 +739,15 @@ private struct ChordPad: View {
     private func fire() {
         guard let chord else { return }
         Haptics.pad(intensity: CGFloat(velocity) / 127)
-        for n in chord.notes {
-            midi.noteOn(UInt8(min(n, 127)), velocity: velocity)
+        if arp.keysArpOn {
+            // Held chord pads arpeggiate their chord tones
+            for n in chord.notes {
+                arp.noteOn(UInt8(min(n, 127)), velocity: velocity, style: .cycle)
+            }
+        } else {
+            for n in chord.notes {
+                midi.noteOn(UInt8(min(n, 127)), velocity: velocity)
+            }
         }
         noteOnTime = Date()
     }
@@ -735,7 +757,9 @@ private struct ChordPad: View {
         let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
         noteOnTime = nil
         let notes = chord.notes.map { UInt8(min($0, 127)) }
-        if elapsed < 0.08 {
+        if arp.keysArpOn {
+            for n in notes { arp.noteOff(n) }
+        } else if elapsed < 0.08 {
             DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
                 for n in notes { midi.noteOff(n) }
             }

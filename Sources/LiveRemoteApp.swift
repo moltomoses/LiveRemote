@@ -6,6 +6,7 @@ struct LiveRemoteApp: App {
     @State private var live = LiveController()
     @State private var midi = MIDIEngine()
     @State private var seq = SequencerEngine()
+    @State private var arp = ArpEngine()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -14,9 +15,12 @@ struct LiveRemoteApp: App {
                 .environment(live)
                 .environment(midi)
                 .environment(seq)
+                .environment(arp)
                 .onAppear {
                     seq.midi = midi
                     seq.tempo = { [weak live = live] in live?.tempo ?? 120 }
+                    arp.midi = midi
+                    arp.tempo = { [weak live = live] in live?.tempo ?? 120 }
                 }
         }
         .onChange(of: live.isConnected || !midi.connectedHosts.isEmpty, initial: true) { _, connected in
@@ -41,6 +45,7 @@ struct LiveRemoteApp: App {
                 // Center pulls, which must not cut a performance. Live's
                 // own transport is deliberately left running.)
                 seq.stop()
+                arp.releaseAll()
                 midi.panic()
             }
         }
