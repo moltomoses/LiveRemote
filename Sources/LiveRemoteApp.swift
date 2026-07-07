@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct LiveRemoteApp: App {
@@ -17,6 +18,14 @@ struct LiveRemoteApp: App {
                     seq.midi = midi
                     seq.tempo = { [weak live = live] in live?.tempo ?? 120 }
                 }
+        }
+        .onChange(of: live.isConnected || !midi.connectedHosts.isEmpty, initial: true) { _, connected in
+            // A remote on a stand is watched, not touched — the idle timer
+            // would dim and lock mid-set, tearing down the MIDI/OSC link.
+            // Keep the screen awake only while something is connected, so
+            // an idle app away from the Mac still sleeps normally. (The
+            // flag is foreground-only; iOS ignores it once backgrounded.)
+            UIApplication.shared.isIdleTimerDisabled = connected
         }
         .onChange(of: scenePhase) { _, phase in
             // Heartbeats were suspended and listener pushes dropped while
