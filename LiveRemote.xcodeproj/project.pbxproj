@@ -32,6 +32,7 @@
 		F0AC058B915F88EFEF9DAB60 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE3B482FC74DE01E5D203D83 /* ContentView.swift */; };
 		F50EADB9FEE3AC972E5642CB /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E78A5E5505014C105953B744 /* SessionView.swift */; };
 		FB8AF47389645960640FC744 /* ArpControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB225B8EE8B6FC0BDAD0C2A /* ArpControls.swift */; };
+		FF2FE455BFD1516C333DC530 /* ArrangementRibbon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C284C6F0EE847E90CFBEF92 /* ArrangementRibbon.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +41,7 @@
 		13F5B6E8CAC3467747196B55 /* TransportBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportBar.swift; sourceTree = "<group>"; };
 		4799E041BCC07B3D5BB709EB /* SequencerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerView.swift; sourceTree = "<group>"; };
 		48BE89C6315CDA0A117C2554 /* CommandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandsView.swift; sourceTree = "<group>"; };
+		4C284C6F0EE847E90CFBEF92 /* ArrangementRibbon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrangementRibbon.swift; sourceTree = "<group>"; };
 		846F1E37F1E43D4F5BD4C054 /* OSCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCClient.swift; sourceTree = "<group>"; };
 		88DF92536531B764A9B9D498 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		8A42AB393BE5864B13A23CE7 /* MixerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixerView.swift; sourceTree = "<group>"; };
@@ -77,6 +79,7 @@
 			isa = PBXGroup;
 			children = (
 				DAB225B8EE8B6FC0BDAD0C2A /* ArpControls.swift */,
+				4C284C6F0EE847E90CFBEF92 /* ArrangementRibbon.swift */,
 				C5A3C2F3DC3D5A173470950B /* BrowserView.swift */,
 				48BE89C6315CDA0A117C2554 /* CommandsView.swift */,
 				CB3E2FEEB71751BBBDAD74D2 /* ConnectionStatus.swift */,
@@ -204,6 +207,7 @@
 			files = (
 				FB8AF47389645960640FC744 /* ArpControls.swift in Sources */,
 				4491E356518D1D94DE41E642 /* ArpEngine.swift in Sources */,
+				FF2FE455BFD1516C333DC530 /* ArrangementRibbon.swift in Sources */,
 				224A8CBC77B1F088CBF40A77 /* BrowserView.swift in Sources */,
 				365FBE404D6359CC4C2EA062 /* CommandsView.swift in Sources */,
 				C4C33E8CD9CDBD9687BAF126 /* ConnectionStatus.swift in Sources */,

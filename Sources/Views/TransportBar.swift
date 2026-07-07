@@ -4,6 +4,8 @@ struct TransportBar: View {
     @Environment(LiveController.self) private var live
     @Environment(MIDIEngine.self) private var midi
     @Environment(SequencerEngine.self) private var seq
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    @Environment(\.verticalSizeClass) private var vSizeClass
     /// Selected tab index — on the Seq tab (2) undo/redo target the
     /// sequencer's own history instead of Live's.
     var activeTab = 0
@@ -36,14 +38,23 @@ struct TransportBar: View {
     /// (1032pt) keeps every tier-3 control at standard width, while
     /// landscape's spare margins (≥1150pt) buy the chunky caps.
     private var wide: Bool { barWidth >= 1150 }
-    private var buttonWidth: CGFloat { wide ? 48 : tier >= 2 ? 36 : 30 }
+    private var buttonWidth: CGFloat { bridge ? 52 : wide ? 48 : tier >= 2 ? 36 : 30 }
     /// Control height: taller keycaps on iPad-width bars — heights don't
     /// participate in the tier width math, so this is layout-safe.
-    private var barHeight: CGFloat { tier >= 2 ? 52 : 40 }
+    private var barHeight: CGFloat { bridge ? 44 : tier >= 2 ? 52 : 40 }
     /// The LED display module's width: BPM-only at tier 1, plus POS and the
     /// combined QNT·C-IN readout above (they leave the side clusters, which
     /// keeps every tier's fixed content within its threshold).
     private var tempoWidth: CGFloat { wide ? 282 : tier >= 2 ? 266 : 90 }
+
+    /// The iPad Command Bridge: arrangement ribbon over two 44 pt control
+    /// rows. Gated on BOTH regular size classes (iPhones never pay the
+    /// height, in any orientation) AND measured width ≥ 760 — a half-split
+    /// 13" iPad keeps regular classes but hasn't the width for the bridge's
+    /// fixed rows, so it falls back to the classic row and its tiers.
+    private var bridge: Bool {
+        hSizeClass == .regular && vSizeClass == .regular && barWidth >= 760
+    }
 
     /// The tempo cluster is screen-centered whenever both side clusters fit
     /// in their halves; otherwise it flows inline between them. This is what
@@ -63,14 +74,8 @@ struct TransportBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                leftCluster
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftWidth = $0 }
-                Spacer(minLength: 2)
-                if !tempoCentered { tempoControl }
-                Spacer(minLength: 2)
-                rightCluster
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rightWidth = $0 }
+            Group {
+                if bridge { bridgeRows } else { classicRow }
             }
             // Measure the greedy frame, NOT the HStack: an overflowing HStack
             // reports its content width, which would latch barWidth at the wider
@@ -78,9 +83,8 @@ struct TransportBar: View {
             // Manager). The flexible frame always reports the true proposal.
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
-            .overlay { if tempoCentered { tempoControl } }
             .padding(.horizontal, 10)
-            .padding(.vertical, tier >= 2 ? 9 : 6)
+            .padding(.vertical, bridge ? 8 : tier >= 2 ? 9 : 6)
 
             if HelpSystem.shared.active { helpBanner }
         }
@@ -117,6 +121,51 @@ struct TransportBar: View {
         .sheet(isPresented: $showBrowser) {
             BrowserView()
                 .presentationDragIndicator(.visible)
+        }
+    }
+
+    // MARK: - Layouts
+
+    /// The classic single row (iPhone, and iPad windows too narrow for the
+    /// bridge) — the tempo cluster screen-centers via overlay when it fits.
+    private var classicRow: some View {
+        HStack(spacing: 2) {
+            leftCluster
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftWidth = $0 }
+            Spacer(minLength: 2)
+            if !tempoCentered { tempoControl }
+            Spacer(minLength: 2)
+            rightCluster
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rightWidth = $0 }
+        }
+        .overlay { if tempoCentered { tempoControl } }
+    }
+
+    /// The iPad Command Bridge: arrangement ribbon over transport/edit row
+    /// over navigation/tempo row. Punch stays with transport; locators, tap
+    /// tempo, and the library flank the always-centered tempo module below.
+    /// (Side content is small by construction, so the centering overlay can
+    /// never collide the way the classic row's could.)
+    private var bridgeRows: some View {
+        VStack(spacing: 6) {
+            ArrangementRibbon()
+            HStack(spacing: 2) {
+                leftCluster
+                Spacer(minLength: 2)
+                rightCluster
+            }
+            HStack(spacing: 2) {
+                cuePrevButton
+                    .helpTap(.cuePrev)
+                cueNextMenu
+                    .helpTap(.cueNext)
+                Spacer(minLength: 2)
+                tapTempoButton
+                    .helpTap(.tapTempo)
+                browserButton
+                    .helpTap(.browser)
+            }
+            .overlay { tempoControl }
         }
     }
 
@@ -237,14 +286,15 @@ struct TransportBar: View {
             }
             .helpTap(.loop)
 
-            if tier >= 3 {
+            if tier >= 3 || bridge {
                 punchButton("IN", active: live.punchIn) { live.togglePunchIn() }
                     .helpTap(.punchIn)
                 punchButton("OUT", active: live.punchOut) { live.togglePunchOut() }
                     .helpTap(.punchOut)
             }
 
-            if tier >= 3 {
+            // In the bridge the locators live on the navigation row instead.
+            if tier >= 3 && !bridge {
                 cuePrevButton
                     .helpTap(.cuePrev)
                 cueNextMenu
@@ -263,7 +313,7 @@ struct TransportBar: View {
                 } label: {
                     Image(systemName: "arrow.uturn.backward")
                         .font(tier >= 2 ? .title3 : .body)
-                        .frame(width: wide ? 44 : 30, height: barHeight)
+                        .frame(width: bridge ? 50 : wide ? 44 : 30, height: barHeight)
                         .foregroundStyle(undoTargetsSequencer
                                          ? Color.wvuGold.opacity(seq.canUndo ? 1 : 0.35)
                                          : Color.secondary)
@@ -276,7 +326,7 @@ struct TransportBar: View {
                 } label: {
                     Image(systemName: "arrow.uturn.forward")
                         .font(tier >= 2 ? .title3 : .body)
-                        .frame(width: wide ? 44 : 30, height: barHeight)
+                        .frame(width: bridge ? 50 : wide ? 44 : 30, height: barHeight)
                         .foregroundStyle(undoTargetsSequencer
                                          ? Color.wvuGold.opacity(seq.canRedo ? 1 : 0.35)
                                          : Color.secondary)
@@ -296,7 +346,7 @@ struct TransportBar: View {
                 } label: {
                     Image(systemName: "plus.rectangle.on.rectangle")
                         .font(tier >= 2 ? .title3 : .body)
-                        .frame(width: wide ? 44 : 32, height: barHeight)
+                        .frame(width: bridge ? 50 : wide ? 44 : 32, height: barHeight)
                         .foregroundStyle(Color.wvuGold)
                         .keycap()
                 } primaryAction: {
@@ -314,26 +364,21 @@ struct TransportBar: View {
                 } label: {
                     Image(systemName: justSaved ? "checkmark.circle.fill" : "square.and.arrow.down")
                         .font(tier >= 2 ? .title3 : .body)
-                        .frame(width: wide ? 44 : 32, height: barHeight)
+                        .frame(width: bridge ? 50 : wide ? 44 : 32, height: barHeight)
                         .foregroundStyle(justSaved ? .green : Color.wvuGold)
                         .keycap()
                 }
                 .helpTap(.save)
             }
 
-            tapTempoButton
-                .helpTap(.tapTempo)
-
-            Button {
-                showBrowser = true
-            } label: {
-                Image(systemName: "books.vertical")
-                    .font(tier >= 2 ? .title3 : .body)
-                    .frame(width: wide ? 44 : 32, height: barHeight)
-                    .foregroundStyle(Color.wvuGold)
-                    .keycap()
+            // In the bridge, tap tempo and the library flank the tempo
+            // module on the navigation row instead.
+            if !bridge {
+                tapTempoButton
+                    .helpTap(.tapTempo)
+                browserButton
+                    .helpTap(.browser)
             }
-            .helpTap(.browser)
 
             // Connection state rides on the gear as a badge — a separate dot
             // costs width that iPhone portrait doesn't have.
@@ -351,7 +396,7 @@ struct TransportBar: View {
                         ConnectionDot(pulses: false)
                             .offset(x: 2, y: -2)
                     }
-                    .frame(width: wide ? 44 : 30, height: barHeight)
+                    .frame(width: bridge ? 50 : wide ? 44 : 30, height: barHeight)
                     .keycap()
             }
             .helpTap(.setup)
@@ -364,7 +409,7 @@ struct TransportBar: View {
             } label: {
                 Image(systemName: HelpSystem.shared.active ? "questionmark.circle.fill" : "questionmark.circle")
                     .font(tier >= 2 ? .title3 : .body)
-                    .frame(width: wide ? 32 : 22, height: barHeight)
+                    .frame(width: bridge ? 36 : wide ? 32 : 22, height: barHeight)
                     .foregroundStyle(HelpSystem.shared.active ? Color.wvuGold : Color.secondary)
                     .keycap(active: HelpSystem.shared.active)
             }
@@ -412,7 +457,7 @@ struct TransportBar: View {
         } label: {
             Image(systemName: "arrow.backward.to.line")
                 .font(tier >= 2 ? .title3 : .body)
-                .frame(width: wide ? 44 : 32, height: barHeight)
+                .frame(width: bridge ? 50 : wide ? 44 : 32, height: barHeight)
                 .foregroundStyle(Color.secondary.opacity(live.cuePoints.isEmpty ? 0.4 : 1))
                 .keycap()
         }
@@ -438,7 +483,7 @@ struct TransportBar: View {
         } label: {
             Image(systemName: "arrow.forward.to.line")
                 .font(tier >= 2 ? .title3 : .body)
-                .frame(width: wide ? 44 : 32, height: barHeight)
+                .frame(width: bridge ? 50 : wide ? 44 : 32, height: barHeight)
                 .foregroundStyle(Color.secondary.opacity(live.cuePoints.isEmpty ? 0.4 : 1))
                 .keycap()
         } primaryAction: {
@@ -459,7 +504,7 @@ struct TransportBar: View {
                 Text(label)
                     .font(.caption2.bold())
             }
-            .frame(width: wide ? 46 : 38, height: barHeight)
+            .frame(width: bridge ? 50 : wide ? 46 : 38, height: barHeight)
             .foregroundStyle(active ? Color.wvuGold : Color.secondary)
             .keycap(active: active)
         }
@@ -511,7 +556,7 @@ struct TransportBar: View {
             Button { live.setTempo(live.tempo - 1) } label: {
                 Image(systemName: "minus")
                     .font(.caption.bold())
-                    .frame(width: wide ? 30 : tier >= 2 ? 22 : 18, height: barHeight)
+                    .frame(width: bridge ? 30 : wide ? 30 : tier >= 2 ? 22 : 18, height: barHeight)
                     .foregroundStyle(.primary)
                     .keycap()
             }
@@ -591,7 +636,7 @@ struct TransportBar: View {
             Button { live.setTempo(live.tempo + 1) } label: {
                 Image(systemName: "plus")
                     .font(.caption.bold())
-                    .frame(width: wide ? 30 : tier >= 2 ? 22 : 18, height: barHeight)
+                    .frame(width: bridge ? 30 : wide ? 30 : tier >= 2 ? 22 : 18, height: barHeight)
                     .foregroundStyle(.primary)
                     .keycap()
             }
@@ -603,6 +648,18 @@ struct TransportBar: View {
         .onDisappear { tempoDragStart = nil }
     }
 
+    private var browserButton: some View {
+        Button {
+            showBrowser = true
+        } label: {
+            Image(systemName: "books.vertical")
+                .font(tier >= 2 ? .title3 : .body)
+                .frame(width: bridge ? 50 : wide ? 44 : 32, height: barHeight)
+                .foregroundStyle(Color.wvuGold)
+                .keycap()
+        }
+    }
+
     // Tap-tempo button: tap in time and the average spacing of the last few
     // taps sets Live's BPM. A gap longer than 2 s starts a fresh count.
     private var tapTempoButton: some View {
@@ -611,7 +668,7 @@ struct TransportBar: View {
         } label: {
             Image(systemName: "hand.tap")
                 .font(tier >= 2 ? .title3 : .body)
-                .frame(width: wide ? 44 : 30, height: barHeight)
+                .frame(width: bridge ? 50 : wide ? 44 : 30, height: barHeight)
                 .foregroundStyle(tapTimes.isEmpty ? Color.secondary : Color.wvuGold)
                 .keycap(active: !tapTimes.isEmpty)
         }

@@ -82,6 +82,11 @@ final class LiveController {
     var currentBeat = 0
     var sigNumerator = 4
     var sigDenominator = 4
+    /// Arrangement loop region and song extent, in beats — drives the
+    /// transport bridge's arrangement ribbon (iPad-only layout).
+    var loopStart: Float = 0
+    var loopLength: Float = 0
+    var songLength: Float = 0
 
     struct CuePoint: Identifiable {
         let id: Int            // index in Live's cue_points list (jump target)
@@ -259,6 +264,12 @@ final class LiveController {
         osc.send("/live/song/start_listen/signature_denominator")
         osc.send("/live/song/get/current_song_time")
         osc.send("/live/song/start_listen/beat")
+        osc.send("/live/song/get/loop_start")
+        osc.send("/live/song/start_listen/loop_start")
+        osc.send("/live/song/get/loop_length")
+        osc.send("/live/song/start_listen/loop_length")
+        osc.send("/live/song/get/song_length")
+        osc.send("/live/song/start_listen/song_length")
         osc.send("/live/song/get/cue_points")
         osc.send("/live/song/get/can_capture_midi")
         osc.send("/live/song/start_listen/can_capture_midi")
@@ -443,6 +454,15 @@ final class LiveController {
     func jumpToStart() {
         currentBeat = 0
         osc.send("/live/song/set/current_song_time", [.float(0)])
+    }
+
+    /// Seek the arrangement playhead (ribbon scrub/tap). Optimistic local
+    /// update so the playhead tracks the finger; the beat listener
+    /// reconciles once Live reports from the new position.
+    func setSongPosition(_ beats: Float) {
+        let clamped = max(0, beats)
+        currentBeat = Int(clamped)
+        osc.send("/live/song/set/current_song_time", [.float(clamped)])
     }
 
     func prevCue() {
@@ -866,6 +886,12 @@ final class LiveController {
         case "/live/song/get/current_song_time":
             let time = args.first?.floatValue ?? Float(args.first?.intValue ?? 0)
             currentBeat = Int(time)
+        case "/live/song/get/loop_start":
+            loopStart = args.first?.floatValue ?? Float(args.first?.intValue ?? 0)
+        case "/live/song/get/loop_length":
+            loopLength = args.first?.floatValue ?? Float(args.first?.intValue ?? 0)
+        case "/live/song/get/song_length":
+            songLength = args.first?.floatValue ?? Float(args.first?.intValue ?? 0)
         case "/live/song/get/cue_points":
             // Flattened (name, time, name, time, ...) pairs; ids must stay
             // Live's original indices — they're the jump targets.
