@@ -22,13 +22,20 @@ struct ContentView: View {
             // visible and hit-testable. Each page carries its own gradient —
             // a different glow anchor per tab makes the backdrop appear to
             // shift as you move through the app.
-            ZStack {
-                page(0) { PadsView() }
-                page(1) { KeysView() }
-                page(2) { SequencerView() }
-                page(3) { SessionView() }
-                page(4) { MixerView() }
-                page(5) { CommandsView() }
+            // A ZStack sizes itself to the UNION of its children, so one
+            // over-wide page would inflate every page's GeometryReader
+            // (TabView hard-clamped pages to its own size). Propose each
+            // page the exact container size to restore that isolation.
+            GeometryReader { geo in
+                ZStack {
+                    page(0) { PadsView() }
+                    page(1) { KeysView() }
+                    page(2) { SequencerView() }
+                    page(3) { SessionView() }
+                    page(4) { MixerView() }
+                    page(5) { CommandsView() }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Brushed themes: soft amber bloom over the upper content —
