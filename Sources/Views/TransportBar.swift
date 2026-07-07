@@ -65,6 +65,20 @@ struct TransportBar: View {
         return leftWidth <= halfAvailable && rightWidth <= halfAvailable
     }
 
+    /// Total width of the bridge's double-height master module (well plus
+    /// tall −/+ flanks and spacing).
+    private var bridgeModuleWidth: CGFloat { wide ? 340 : 296 }
+
+    /// Whether the double-height module clears both of row one's clusters
+    /// (leftWidth/rightWidth measure row one in the bridge). When a Stage
+    /// Manager width squeezes it out, the module drops back to the 44 pt
+    /// row-two overlay instead of colliding.
+    private var bridgeModuleCentered: Bool {
+        guard barWidth > 0 else { return false }
+        let halfAvailable = barWidth / 2 - bridgeModuleWidth / 2 - 4
+        return leftWidth <= halfAvailable && rightWidth <= halfAvailable
+    }
+
     static let countInLabels = ["None", "1 Bar", "2 Bars", "4 Bars"]
     static let countInShort = ["Off", "1 Bar", "2 Bar", "4 Bar"]
     static let quantizeLabels = ["None", "1/4", "1/8", "1/8T", "1/8 + 1/8T",
@@ -141,31 +155,44 @@ struct TransportBar: View {
         .overlay { if tempoCentered { tempoControl } }
     }
 
-    /// The iPad Command Bridge: arrangement ribbon over transport/edit row
-    /// over navigation/tempo row. Punch stays with transport; locators, tap
-    /// tempo, and the library flank the always-centered tempo module below.
-    /// (Side content is small by construction, so the centering overlay can
-    /// never collide the way the classic row's could.)
+    /// The iPad Command Bridge: arrangement ribbon over two control rows
+    /// with a double-height master display filling the center gap between
+    /// them. Row one is transport + edit; row two is the arrangement tools
+    /// (locators, punch) with tap tempo and the library. Punch lives on row
+    /// two so row one stays symmetric enough for the module to clear both
+    /// clusters at iPad-portrait width.
     private var bridgeRows: some View {
         VStack(spacing: 6) {
             ArrangementRibbon()
-            HStack(spacing: 2) {
-                leftCluster
-                Spacer(minLength: 2)
-                rightCluster
+            ZStack {
+                VStack(spacing: 6) {
+                    HStack(spacing: 2) {
+                        leftCluster
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftWidth = $0 }
+                        Spacer(minLength: 2)
+                        rightCluster
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rightWidth = $0 }
+                    }
+                    HStack(spacing: 2) {
+                        cuePrevButton
+                            .helpTap(.cuePrev)
+                        cueNextMenu
+                            .helpTap(.cueNext)
+                        punchButton("IN", active: live.punchIn) { live.togglePunchIn() }
+                            .helpTap(.punchIn)
+                        punchButton("OUT", active: live.punchOut) { live.togglePunchOut() }
+                            .helpTap(.punchOut)
+                        Spacer(minLength: 2)
+                        tapTempoButton
+                            .helpTap(.tapTempo)
+                        browserButton
+                            .helpTap(.browser)
+                    }
+                    // Squeezed widths keep the classic 44 pt module instead
+                    .overlay { if !bridgeModuleCentered { tempoControl } }
+                }
+                if bridgeModuleCentered { bridgeTempoModule }
             }
-            HStack(spacing: 2) {
-                cuePrevButton
-                    .helpTap(.cuePrev)
-                cueNextMenu
-                    .helpTap(.cueNext)
-                Spacer(minLength: 2)
-                tapTempoButton
-                    .helpTap(.tapTempo)
-                browserButton
-                    .helpTap(.browser)
-            }
-            .overlay { tempoControl }
         }
     }
 
@@ -286,14 +313,14 @@ struct TransportBar: View {
             }
             .helpTap(.loop)
 
-            if tier >= 3 || bridge {
+            // In the bridge, punch and the locators live on row two instead.
+            if tier >= 3 && !bridge {
                 punchButton("IN", active: live.punchIn) { live.togglePunchIn() }
                     .helpTap(.punchIn)
                 punchButton("OUT", active: live.punchOut) { live.togglePunchOut() }
                     .helpTap(.punchOut)
             }
 
-            // In the bridge the locators live on the navigation row instead.
             if tier >= 3 && !bridge {
                 cuePrevButton
                     .helpTap(.cuePrev)
@@ -658,6 +685,102 @@ struct TransportBar: View {
                 .foregroundStyle(Color.wvuGold)
                 .keycap()
         }
+    }
+
+    /// The bridge's master display: a double-height LED module spanning both
+    /// control rows — big BPM over POS and QNT·C-IN, tall −/+ flanks. Every
+    /// behavior matches the classic module: BPM scrubs and taps to type,
+    /// POS returns to start, QNT taps the quantise toggle and holds for the
+    /// pickers.
+    private var bridgeTempoModule: some View {
+        HStack(spacing: 6) {
+            Button { live.setTempo(live.tempo - 1) } label: {
+                Image(systemName: "minus")
+                    .font(.body.bold())
+                    .frame(width: wide ? 34 : 30, height: 68)
+                    .foregroundStyle(.primary)
+                    .keycap()
+            }
+            .helpTap(.tempo)
+
+            VStack(spacing: 3) {
+                VStack(spacing: 0) {
+                    LEDText("\(Int(live.tempo.rounded()))", size: 34, weight: .bold, glow: true)
+                    LEDCaption("BPM")
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture()
+                        .onChanged { value in
+                            if tempoDragStart == nil { tempoDragStart = live.tempo }
+                            let delta = Float(value.translation.width / 8) - Float(value.translation.height / 8)
+                            live.setTempo((tempoDragStart ?? 120) + delta)
+                        }
+                        .onEnded { _ in tempoDragStart = nil }
+                )
+                .onTapGesture {
+                    tempoText = String(Int(live.tempo.rounded()))
+                    showTempoEntry = true
+                }
+                .helpTap(.tempo)
+
+                HStack(spacing: 18) {
+                    Button {
+                        Haptics.tick()
+                        live.jumpToStart()
+                    } label: {
+                        VStack(spacing: 1) {
+                            LEDText(live.positionDisplay, size: 13, dim: !live.isPlaying)
+                                .minimumScaleFactor(0.6)
+                            LEDCaption("POS")
+                        }
+                        .frame(width: 52)
+                    }
+                    .helpTap(.position)
+
+                    Menu {
+                        quantizeMenuItems
+                        countInMenuItems
+                    } label: {
+                        VStack(spacing: 1) {
+                            HStack(spacing: 3) {
+                                Text(Self.quantizeShort[min(live.recordQuantization, Self.quantizeShort.count - 1)].uppercased())
+                                    .foregroundStyle(live.recordQuantization > 0 ? Color.green : Color.red.opacity(0.75))
+                                Text("·")
+                                    .foregroundStyle(Color.wvuGold.opacity(0.35))
+                                Text(Self.countInShort[min(live.countInDuration, Self.countInShort.count - 1)].uppercased())
+                                    .foregroundStyle(Color.wvuGold.opacity(live.countInDuration > 0 ? 1 : 0.35))
+                            }
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            LEDCaption("QNT·C-IN")
+                        }
+                        .frame(width: 86)
+                    } primaryAction: {
+                        Haptics.tick()
+                        live.toggleRecordQuantize()
+                    }
+                    .helpTap(.quantize)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .frame(width: wide ? 260 : 224, height: 94)
+            .background(LEDWell(corner: 10))
+
+            Button { live.setTempo(live.tempo + 1) } label: {
+                Image(systemName: "plus")
+                    .font(.body.bold())
+                    .frame(width: wide ? 34 : 30, height: 68)
+                    .foregroundStyle(.primary)
+                    .keycap()
+            }
+            .helpTap(.tempo)
+        }
+        // Same teardown rule as the classic module: layout swaps mid-drag
+        // skip onEnded, so clear the scrub baseline here.
+        .onDisappear { tempoDragStart = nil }
     }
 
     // Tap-tempo button: tap in time and the average spacing of the last few
