@@ -1,5 +1,16 @@
 <!-- Generated 2026-07-04 from a full-codebase audit (4 parallel reviewers + synthesis).
-     Connection resilience (M1 item 1) shipped the same day. -->
+     Connection resilience (M1 item 1) shipped the same day.
+     2026-07-07 session: arpeggiator/note repeat (ArpEngine, all play surfaces),
+     32-theme lineup incl. 6 light finishes + light hardware materials + stripe
+     token, iPad Command Bridge (arrangement ribbon + two-row transport +
+     double-height master module), idle-timer while connected, personal-copy
+     scrub in Settings step 2. Quick wins 1-3 below landed 2026-07-07 too.
+     NEW #1 UNWRITTEN BLOCKER (not in the tables): AbletonOSC fork
+     distribution — a buyer has no way to get the customized script, and
+     upstream lacks vendored endpoints (drum_pads, fire_length, quantize,
+     multi-client). Needs: hosted release + in-app install guide + version
+     handshake. Also still open: zero unit tests before M2's Step-model
+     migration; zero accessibility labels; "Live Remote" trademark check. -->
 
 # LiveRemote Retail Roadmap
 

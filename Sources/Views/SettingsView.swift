@@ -107,7 +107,7 @@ struct SettingsView: View {
             Section("One-Time Mac Setup") {
                 VStack(alignment: .leading, spacing: 10) {
                     SetupStep(number: 1, text: "On your Mac, open Audio MIDI Setup → Window → Show MIDI Studio → Network. Click + under Sessions, enable Session 1, and set \"Who may connect to me\" to Anyone. Your iPhone/iPad appears in the Directory — select it and click Connect.")
-                    SetupStep(number: 2, text: "In Ableton Live → Settings → Link/Tempo/MIDI, set Control Surface to AbletonOSC (already installed). In the MIDI Ports list, enable Track for the Network Session 1 input.")
+                    SetupStep(number: 2, text: "Install the AbletonOSC control surface on your Mac (one folder into Live's Remote Scripts — see the guide), then in Ableton Live → Settings → Link/Tempo/MIDI set a Control Surface slot to AbletonOSC. In the MIDI Ports list, enable Track for the Network Session 1 input.")
                     SetupStep(number: 3, text: "Arm a track in Live, and play the Pads or Keys here. Use this tab to confirm both dots are green.")
                 }
                 .padding(.vertical, 4)
