@@ -523,8 +523,10 @@ final class PressTouchView: UIView {
         if activeTouches == 0 { onUp?() }
     }
 
-    // Leaving the screen mid-press (tab switch, mode toggle) must still
-    // release, or the note hangs until a panic.
+    // Covers removal from the window (sheet/fullscreen teardown, view
+    // destruction) — NOT tab switches: the pager keeps every page mounted,
+    // so a lift after switching tabs still delivers touchesEnded here and
+    // releases normally.
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         if newWindow == nil, activeTouches > 0 {
@@ -612,8 +614,10 @@ private final class KeyTouchView: UIView {
         }
     }
 
-    // Leaving the screen mid-press (tab switch, octave change) must still
-    // release every held key, or the notes hang until a panic.
+    // Covers removal from the window (sheet/fullscreen teardown, view
+    // destruction) — NOT tab switches: the pager keeps every page mounted,
+    // so a lift after switching tabs still delivers touchesEnded here and
+    // releases every held key normally.
     override func willMove(toWindow newWindow: UIWindow?) {
         super.willMove(toWindow: newWindow)
         if newWindow == nil, !touchNotes.isEmpty {

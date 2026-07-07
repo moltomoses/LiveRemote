@@ -41,6 +41,12 @@ struct ThemePalette: Identifiable, Equatable {
     /// signature) — drawn by the hardware background under the texture
     /// layers so it reads as enamel on the metal.
     var stripe: Color? = nil
+    /// Display-hue split: LED readouts, captions, well borders, and meter
+    /// fills use this ink when set, letting a palette pick its display
+    /// color for the dark wells independently of the chassis accent (the
+    /// 12-bit sampler's red segments over cobalt silkscreen). nil = gold.
+    var ledInk: Color? = nil
+    var ledInkBright: Color? = nil
 
     private static func rgb(_ hex: UInt32) -> Color {
         Color(red: Double((hex >> 16) & 0xFF) / 255,
@@ -382,9 +388,9 @@ struct ThemePalette: Identifiable, Equatable {
         stepOff: rgb(0xBCB8AE), stepOffDeep: rgb(0xAFABA0),
         emptySlotFill: rgb(0xC0BCB2))
 
-    /// After the 12-bit sampler: putty gray, cobalt silkscreen. (Its red
-    /// seven-segment displays want a display hue split from the accent —
-    /// deferred; cobalt displays until then.)
+    /// After the 12-bit sampler: putty gray, cobalt silkscreen, red
+    /// seven-segment displays — the display hue split from the chassis
+    /// accent via ledInk, exactly like the real unit.
     static let twelveHundred = ThemePalette(
         id: "Twelve-Hundred", gold: rgb(0x2E4E9E), blue: rgb(0xC1BBAD),
         navy: rgb(0xC9C4B6), surface: rgb(0xE8E3D6), isLight: true,
@@ -392,7 +398,8 @@ struct ThemePalette: Identifiable, Equatable {
         panel: rgb(0xBBB5A6), ledWell: rgb(0x0E0C14), accentBright: rgb(0x6C8AE8),
         hotLEDs: true,
         stepOff: rgb(0xB1AB9C), stepOffDeep: rgb(0xA49E8E),
-        emptySlotFill: rgb(0xB5AFA0))
+        emptySlotFill: rgb(0xB5AFA0),
+        ledInk: rgb(0xE5484D), ledInkBright: rgb(0xF2807E))
 
     /// After the 1971 semi-modular's first run: blue-gray crinkle housing,
     /// tangerine accents. The family's first mid-tone chassis.
@@ -537,11 +544,25 @@ extension Color {
     static var wvuGoldBright: Color {
         ThemeStore.shared.current.accentBright ?? ThemeStore.shared.current.gold
     }
+    /// LED display ink — gold unless the palette splits its display hue.
+    static var wvuLEDInk: Color {
+        let palette = ThemeStore.shared.current
+        return palette.ledInk ?? palette.gold
+    }
+    /// Bright gradient partner of the display ink (glows, meter fills).
+    static var wvuLEDInkBright: Color {
+        let palette = ThemeStore.shared.current
+        if let ink = palette.ledInk { return palette.ledInkBright ?? ink }
+        return palette.accentBright ?? palette.gold
+    }
     /// Dim LED ink (off/idle readouts). LED wells stay near-black in every
     /// palette, but light palettes darken their accent for paper contrast —
     /// fading THAT to 35% vanishes on the well, so lighten instead of fade.
+    /// A split display ink was chosen FOR the dark well, so it dims the
+    /// classic way — the lighten path would render idle brighter than lit.
     static var wvuGoldDimLED: Color {
         let palette = ThemeStore.shared.current
+        if let ink = palette.ledInk { return ink.opacity(0.35) }
         return palette.isLight
             ? (palette.accentBright ?? palette.gold).opacity(0.65)
             : palette.gold.opacity(0.35)
@@ -709,11 +730,14 @@ struct WVUBackground: View {
                            center: UnitPoint(x: 0.5, y: 0.05),
                            startRadius: span * 0.5, endRadius: span * 1.15)
             if let stripe = palette.stripe {
-                // Painted livery band, tucked under the tab strip. Drawn
+                // Painted livery band, tucked under the tab strip. This
+                // background is each PAGE's backdrop — its y=0 already sits
+                // at the tab strip's bottom edge, so the tuck offset is
+                // small (148 here once landed the band mid-content). Drawn
                 // before the grain/sheen so the texture rides over it —
                 // enamel on the metal, not a floating UI element.
                 VStack(spacing: 0) {
-                    Spacer().frame(height: 148)
+                    Spacer().frame(height: 10)
                     Rectangle()
                         .fill(stripe)
                         .frame(height: 16)

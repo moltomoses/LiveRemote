@@ -103,9 +103,9 @@ struct LEDWell: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: corner)
-                    .strokeBorder(Color.wvuGold.opacity(hot ? 0.45 : 0.18), lineWidth: 1)
+                    .strokeBorder(Color.wvuLEDInk.opacity(hot ? 0.45 : 0.18), lineWidth: 1)
             )
-            .shadow(color: hot ? Color.wvuGold.opacity(0.3) : .clear,
+            .shadow(color: hot ? Color.wvuLEDInk.opacity(0.3) : .clear,
                     radius: hot ? 10 : 0)
     }
 }
@@ -131,8 +131,8 @@ struct LEDText: View {
         let hot = ThemeStore.shared.current.hotLEDs
         Text(text)
             .font(.system(size: size, weight: weight, design: .monospaced))
-            .foregroundStyle(dim ? Color.wvuGoldDimLED : Color.wvuGold)
-            .shadow(color: glow ? Color.wvuGold.opacity(hot ? 0.9 : 0.5) : .clear,
+            .foregroundStyle(dim ? Color.wvuGoldDimLED : Color.wvuLEDInk)
+            .shadow(color: glow ? Color.wvuLEDInk.opacity(hot ? 0.9 : 0.5) : .clear,
                     radius: glow ? (hot ? 9 : 6) : 0)
             .lineLimit(1)
     }
@@ -325,13 +325,13 @@ struct HardwareTabStrip: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                         Rectangle()
-                            .fill(Color.wvuGold)
+                            .fill(Color.wvuLEDInk)
                             .frame(width: 22, height: 2)
-                            .shadow(color: Color.wvuGold.opacity(ThemeStore.shared.current.hotLEDs ? 1 : 0.9),
+                            .shadow(color: Color.wvuLEDInk.opacity(ThemeStore.shared.current.hotLEDs ? 1 : 0.9),
                                     radius: ThemeStore.shared.current.hotLEDs ? 7 : 3)
                             .opacity(isOn ? 1 : 0)
                     }
-                    .foregroundStyle(isOn ? Color.wvuGold : .primary.opacity(0.55))
+                    .foregroundStyle(isOn ? Color.wvuLEDInk : .primary.opacity(0.55))
                     .padding(.horizontal, compact ? 8 : 14)
                     .padding(.vertical, 5)
                     .background {
@@ -363,12 +363,12 @@ struct LEDTrack: View {
                     .overlay(Capsule().strokeBorder(Color.black.opacity(0.7), lineWidth: 1))
                 Capsule()
                     .fill(LinearGradient(
-                        colors: [.wvuGold, .wvuGoldBright],
+                        colors: [.wvuLEDInk, .wvuLEDInkBright],
                         startPoint: vertical ? .bottom : .leading,
                         endPoint: vertical ? .top : .trailing))
                     .frame(width: vertical ? nil : geo.size.width * frac,
                            height: vertical ? geo.size.height * frac : nil)
-                    .shadow(color: Color.wvuGold.opacity(ThemeStore.shared.current.hotLEDs ? 0.95 : 0.6),
+                    .shadow(color: Color.wvuLEDInk.opacity(ThemeStore.shared.current.hotLEDs ? 0.95 : 0.6),
                             radius: ThemeStore.shared.current.hotLEDs ? 5 : 3)
             }
         }

@@ -457,6 +457,9 @@ private struct ClipCell: View {
                         .strokeBorder(Color.black.opacity(0.25), lineWidth: 1)
                 )
         } else {
+            // Light chassis: the hand-rolled edges soften like the keycaps
+            // did — 50-55% black on a pale slot reads as marker outline.
+            let light = ThemeStore.shared.current.isLight
             RoundedRectangle(cornerRadius: 7)
                 .fill(Color.hwEmptySlot)
                 .overlay(
@@ -466,12 +469,12 @@ private struct ClipCell: View {
                     RoundedRectangle(cornerRadius: 7)
                         .inset(by: 1)
                         .strokeBorder(LinearGradient(
-                            colors: [.black.opacity(0.55), .clear],
+                            colors: [.black.opacity(light ? 0.16 : 0.55), .clear],
                             startPoint: .top, endPoint: .bottom), lineWidth: 2)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(Color.black.opacity(0.5), lineWidth: 1)
+                        .strokeBorder(Color.black.opacity(light ? 0.22 : 0.5), lineWidth: 1)
                 )
                 .overlay {
                     if track.arm {

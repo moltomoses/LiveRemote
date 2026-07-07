@@ -132,7 +132,11 @@ final class ArpEngine {
     private var playbackRate = 3
     private var stepPos = 0
     private var nextDeadline: DispatchTime = .now()
-    private var generation = 0   // invalidates queued ticks after stop
+    /// Invalidates queued ticks after stop. Queue-confined: bumping it on
+    /// main (as the sequencer does) leaves a window where a stale tick can
+    /// pass the guard and double-chain — rare for the sequencer's manual
+    /// transport, but the arp restarts on every phrase and legato glide.
+    private var generation = 0
 
     /// Scheduling margin for one step. Stamps must beat Wi-Fi delivery
     /// jitter (measured up to ~±145 ms on this rig — the reason the
@@ -168,20 +172,19 @@ final class ArpEngine {
 
     private func startClock() {
         isRunning = true
-        generation += 1
-        let gen = generation
         syncSettings()
         queue.async { [weak self] in
             guard let self else { return }
+            self.generation += 1
             self.stepPos = 0
             self.nextDeadline = .now()
-            self.tick(gen)
+            self.tick(self.generation)
         }
     }
 
     private func stopClock() {
         isRunning = false
-        generation += 1
+        queue.async { [weak self] in self?.generation += 1 }
     }
 
     /// Note on/off with overlap tracking (queue-confined) — same legato

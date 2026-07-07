@@ -535,10 +535,10 @@ struct VelocityFader: View {
                             .overlay(Capsule().strokeBorder(Color.black.opacity(0.7), lineWidth: 1))
                             .frame(width: 8)
                         Capsule()
-                            .fill(LinearGradient(colors: [.wvuGold, .wvuGoldBright],
+                            .fill(LinearGradient(colors: [.wvuLEDInk, .wvuLEDInkBright],
                                                  startPoint: .bottom, endPoint: .top))
                             .frame(width: 8, height: max(4, h * frac))
-                            .shadow(color: Color.wvuGold.opacity(0.6), radius: 3)
+                            .shadow(color: Color.wvuLEDInk.opacity(0.6), radius: 3)
                     }
                     Spacer()
                 }

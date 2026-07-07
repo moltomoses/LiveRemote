@@ -12,6 +12,11 @@ struct TransportBar: View {
 
     private var undoTargetsSequencer: Bool { activeTab == 2 }
     @State private var tempoDragStart: Float?
+    /// The bridge module keeps its own scrub baseline: sharing one with
+    /// tempoControl let the outgoing view's late onDisappear (rotation
+    /// swaps them, and removal animates ~0.4s) clear a drag in progress on
+    /// the incoming view, doubling the applied delta.
+    @State private var bridgeTempoDragStart: Float?
     @State private var justSaved = false
     @State private var showTempoEntry = false
     @State private var tempoText = ""
@@ -97,6 +102,16 @@ struct TransportBar: View {
             // Manager). The flexible frame always reports the true proposal.
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+            // Cluster measurements belong to whichever layout is live — on a
+            // bridge<->classic flip the first frame would otherwise judge
+            // centering against the previous layout's widths (a one-frame
+            // 94pt-module flash overlapping row one). Park them impossibly
+            // wide so the flip frame takes the safe inline/fallback path;
+            // real measurements land on the next pass.
+            .onChange(of: bridge) { _, _ in
+                leftWidth = 10_000
+                rightWidth = 10_000
+            }
             .padding(.horizontal, 10)
             .padding(.vertical, bridge ? 8 : tier >= 2 ? 9 : 6)
 
@@ -639,9 +654,9 @@ struct TransportBar: View {
                                 Text(Self.quantizeShort[min(live.recordQuantization, Self.quantizeShort.count - 1)].uppercased())
                                     .foregroundStyle(live.recordQuantization > 0 ? Color.green : Color.red.opacity(0.75))
                                 Text("·")
-                                    .foregroundStyle(Color.wvuGold.opacity(0.35))
+                                    .foregroundStyle(Color.wvuLEDInk.opacity(0.35))
                                 Text(Self.countInShort[min(live.countInDuration, Self.countInShort.count - 1)].uppercased())
-                                    .foregroundStyle(Color.wvuGold.opacity(live.countInDuration > 0 ? 1 : 0.35))
+                                    .foregroundStyle(Color.wvuLEDInk.opacity(live.countInDuration > 0 ? 1 : 0.35))
                             }
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .lineLimit(1)
@@ -712,11 +727,11 @@ struct TransportBar: View {
                 .gesture(
                     DragGesture()
                         .onChanged { value in
-                            if tempoDragStart == nil { tempoDragStart = live.tempo }
+                            if bridgeTempoDragStart == nil { bridgeTempoDragStart = live.tempo }
                             let delta = Float(value.translation.width / 8) - Float(value.translation.height / 8)
-                            live.setTempo((tempoDragStart ?? 120) + delta)
+                            live.setTempo((bridgeTempoDragStart ?? 120) + delta)
                         }
-                        .onEnded { _ in tempoDragStart = nil }
+                        .onEnded { _ in bridgeTempoDragStart = nil }
                 )
                 .onTapGesture {
                     tempoText = String(Int(live.tempo.rounded()))
@@ -747,9 +762,9 @@ struct TransportBar: View {
                                 Text(Self.quantizeShort[min(live.recordQuantization, Self.quantizeShort.count - 1)].uppercased())
                                     .foregroundStyle(live.recordQuantization > 0 ? Color.green : Color.red.opacity(0.75))
                                 Text("·")
-                                    .foregroundStyle(Color.wvuGold.opacity(0.35))
+                                    .foregroundStyle(Color.wvuLEDInk.opacity(0.35))
                                 Text(Self.countInShort[min(live.countInDuration, Self.countInShort.count - 1)].uppercased())
-                                    .foregroundStyle(Color.wvuGold.opacity(live.countInDuration > 0 ? 1 : 0.35))
+                                    .foregroundStyle(Color.wvuLEDInk.opacity(live.countInDuration > 0 ? 1 : 0.35))
                             }
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .lineLimit(1)
@@ -779,8 +794,9 @@ struct TransportBar: View {
             .helpTap(.tempo)
         }
         // Same teardown rule as the classic module: layout swaps mid-drag
-        // skip onEnded, so clear the scrub baseline here.
-        .onDisappear { tempoDragStart = nil }
+        // skip onEnded, so clear the scrub baseline here (its own — never
+        // the classic module's).
+        .onDisappear { bridgeTempoDragStart = nil }
     }
 
     // Tap-tempo button: tap in time and the average spacing of the last few
