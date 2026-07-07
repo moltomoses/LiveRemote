@@ -1,0 +1,773 @@
+import SwiftUI
+
+struct SequencerView: View {
+    @Environment(SequencerEngine.self) private var seq
+    @Environment(MIDIEngine.self) private var midi
+    @Environment(LiveController.self) private var live
+    @Environment(\.verticalSizeClass) private var vSizeClass
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    @AppStorage("padBank") private var bank = 0
+    @AppStorage("padVelocity") private var velocity = 100.0
+    @AppStorage("seqPadCount") private var padCount = 16   // pads shown: 16 or 32
+    @AppStorage("seqChordMode") private var chordMode = false   // pads trigger custom chords
+    @State private var velocities: [Int: Int] = PadVelocities.load()
+    @State private var chords: [StoredChord?] = ChordBank.load()
+
+    private var baseNote: Int { 36 + bank * 16 }
+    private var topNote: Int { baseNote + (padCount == 32 ? 31 : 15) }
+
+    /// True on iPhone portrait, where the toolbar and bank row must shrink
+    /// (at full size they total ~500pt+ and clip both edges on a 440pt screen).
+    private var narrow: Bool { hSizeClass == .compact }
+
+    /// Header label for the selected lane — drum name or chord name.
+    private var laneLabel: String {
+        if seq.selectedLane >= SequencerEngine.chordLaneBase {
+            let slot = seq.selectedLane - SequencerEngine.chordLaneBase
+            return chords.indices.contains(slot) ? (chords[slot]?.name ?? "Chord \(slot + 1)") : "Chord \(slot + 1)"
+        }
+        return live.activeDrumPads[baseNote + seq.selectedLane]
+            ?? NoteNames.name(baseNote + seq.selectedLane)
+    }
+
+    private func printPattern(to track: Int) {
+        Haptics.launch()
+        live.printClip(track: track, lengthBeats: seq.lengthBeats,
+                       notes: seq.exportNotes())
+    }
+
+    private func gateButton(_ label: String, _ steps: Double) -> some View {
+        Button {
+            seq.setGate(steps, forLane: seq.selectedLane)
+        } label: {
+            if seq.gate(forLane: seq.selectedLane) == steps {
+                Label(label, systemImage: "checkmark")
+            } else {
+                Text(label)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: vSizeClass == .compact ? 6 : 12) {
+            controls
+            StepGrid()
+                .helpTap(.seqGrid)
+            Divider()
+                .overlay(Color.wvuGold.opacity(0.18))
+            bankRow
+            padSelector
+                .helpTap(.seqPads)
+        }
+        .padding(.top, vSizeClass == .compact ? 4 : 12)
+        .padding(.bottom, 8)
+        .background(Color.clear)
+        .onAppear {
+            live.refreshDrumPads()
+            velocities = PadVelocities.load()   // pick up edits made on the Pads tab
+            chords = ChordBank.load()           // pick up edits made on the Keys tab
+            seq.refreshChords()
+            Haptics.warmUp()
+            if ProcessInfo.processInfo.environment["PRINT_CLIP"] == "1" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    seq.toggle(lane: 0, step: 0)
+                    seq.toggle(lane: 1, step: 4)
+                    seq.toggle(lane: 2, step: 8)
+                    seq.toggle(lane: 3, step: 12)
+                    printPattern(to: 0)
+                }
+            }
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: narrow ? 6 : 12) {
+            Button {
+                Haptics.tick()
+                seq.togglePlayback()
+            } label: {
+                Image(systemName: seq.isPlaying ? "stop.fill" : "play.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.wvuGold)
+                    .frame(width: narrow ? 40 : 52, height: narrow ? 36 : 38)
+            }
+            .buttonStyle(KeycapButtonStyle(active: seq.isPlaying))
+            .helpTap(.seqPlay)
+
+            HardwareToggle(selection: Bindable(seq).stepCount,
+                           options: [(16, "16"), (32, "32"), (64, "64")])
+                .helpTap(.seqSteps)
+
+            // Duplicate: double the length, copying existing bars into the new half
+            Button {
+                seq.duplicatePattern()
+            } label: {
+                Image(systemName: "plus.square.on.square")
+                    .frame(width: narrow ? 34 : 38, height: 36)
+                    .foregroundStyle(Color.wvuGold.opacity(
+                        seq.stepCount < SequencerEngine.maxSteps ? 1 : 0.35))
+                    .background(KeycapSurface(corner: 7))
+            }
+            .disabled(seq.stepCount >= SequencerEngine.maxSteps)
+            .helpTap(.seqDuplicate)
+
+            // Print to clip: tap sends the pattern to the selected track's
+            // first empty session slot; hold to pick the track explicitly.
+            Menu {
+                Section("Print to track") {
+                    ForEach(live.tracks) { track in
+                        Button(track.name.isEmpty ? "Track \(track.id + 1)" : track.name) {
+                            printPattern(to: track.id)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "square.and.arrow.down.on.square")
+                    .frame(width: narrow ? 34 : 38, height: 36)
+                    .foregroundStyle(Color.wvuGold.opacity(
+                        seq.hasAnySteps && !live.tracks.isEmpty ? 1 : 0.35))
+                    .background(KeycapSurface(corner: 7))
+            } primaryAction: {
+                printPattern(to: live.selectedTrack >= 0 ? live.selectedTrack : 0)
+            }
+            .disabled(!seq.hasAnySteps || live.tracks.isEmpty)
+            .helpTap(.seqPrint)
+
+            Spacer()
+
+            // The lane name doesn't fit an iPhone-portrait toolbar; the
+            // stopwatch/wand menus repeat it in their section headers.
+            if !narrow {
+                MicroLabel("Lane")
+                LEDText(laneLabel, size: 12)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(LEDWell(corner: 6))
+            }
+
+            // Per-lane note length: a drum stab up to a 4-beat sustain
+            Menu {
+                Section("Note length — \(laneLabel)") {
+                    gateButton("Stab (50 ms)", 0)
+                    gateButton("½ step (1/32)", 0.5)
+                    gateButton("1 step (1/16)", 1)
+                    gateButton("2 steps (1/8)", 2)
+                    gateButton("4 steps (1 beat)", 4)
+                    gateButton("8 steps (2 beats)", 8)
+                    gateButton("16 steps (4 beats)", 16)
+                }
+            } label: {
+                Image(systemName: "stopwatch")
+                    .frame(width: narrow ? 34 : 38, height: 36)
+                    .foregroundStyle(Color.wvuGold)
+                    .background(KeycapSurface(corner: 7))
+            }
+            .helpTap(.seqGate)
+
+            // Auto-fill the selected lane at a fixed rate (hi-hat workflow)
+            Menu {
+                Section("Fill lane") {
+                    Button("Every step (1/16)") { seq.fillLane(seq.selectedLane, every: 1) }
+                    Button("Every 2 steps (1/8)") { seq.fillLane(seq.selectedLane, every: 2) }
+                    Button("Every 4 steps (1/4)") { seq.fillLane(seq.selectedLane, every: 4) }
+                    Button("Every 8 steps (1/2)") { seq.fillLane(seq.selectedLane, every: 8) }
+                    Button("Every 16 steps (1 bar)") { seq.fillLane(seq.selectedLane, every: 16) }
+                    Button("Offbeat 1/16s") { seq.fillLane(seq.selectedLane, every: 2, offset: 1) }
+                    Button("Dotted 1/8 pulse") { seq.fillLane(seq.selectedLane, every: 3) }
+                    Button("Swung 1/16s") { seq.fillLane(seq.selectedLane, hits: [0, 3], cycle: 4) }
+                }
+                Section("Grooves") {
+                    Button("Backbeat — beats 2 & 4 (snare)") {
+                        seq.fillLane(seq.selectedLane, every: 8, offset: 4)
+                    }
+                    Button("Half-time snare — beat 3") {
+                        seq.fillLane(seq.selectedLane, hits: [8], cycle: 16)
+                    }
+                    Button("Offbeat 1/8s (hat)") {
+                        seq.fillLane(seq.selectedLane, every: 4, offset: 2)
+                    }
+                    Button("Boom-bap kick") {
+                        seq.fillLane(seq.selectedLane, hits: [0, 7, 10], cycle: 16)
+                    }
+                    Button("D&B two-step kick") {
+                        seq.fillLane(seq.selectedLane, hits: [0, 10], cycle: 16)
+                    }
+                    Button("Dembow (snare)") {
+                        seq.fillLane(seq.selectedLane, hits: [3, 6, 11, 14], cycle: 16)
+                    }
+                    Button("Son clave 3-2") {
+                        seq.fillLane(seq.selectedLane, hits: [0, 3, 6, 10, 12], cycle: 16)
+                    }
+                }
+                Section("Random") {
+                    Button("Random 25%") { seq.fillLaneRandom(seq.selectedLane, density: 0.25) }
+                    Button("Random 50%") { seq.fillLaneRandom(seq.selectedLane, density: 0.5) }
+                }
+            } label: {
+                Image(systemName: "wand.and.stars")
+                    .frame(width: narrow ? 36 : 44, height: 36)
+                    .foregroundStyle(Color.wvuGold)
+                    .background(KeycapSurface(corner: 7))
+            }
+            .helpTap(.seqFills)
+
+            Menu {
+                Button("Clear \(laneLabel) lane", role: .destructive) {
+                    seq.clearLane(seq.selectedLane)
+                }
+                Button("Clear all lanes", role: .destructive) {
+                    seq.clearAll()
+                }
+            } label: {
+                Image(systemName: "trash")
+                    .frame(width: narrow ? 36 : 44, height: 36)
+                    .background(KeycapSurface(corner: 7))
+            }
+            .helpTap(.seqClear)
+        }
+        .padding(.horizontal)
+    }
+
+    /// Drum/chord mode toggle, bank switching (shared with the Pads tab)
+    /// and the 16/32 pad toggle.
+    private var bankRow: some View {
+        HStack {
+            if narrow {
+                // DRUMS/CHORDS text labels don't fit iPhone portrait —
+                // same toggle-group material, icon keycaps instead.
+                SeqIconToggle(selection: $chordMode,
+                              options: [(false, "square.grid.3x3.fill"),
+                                        (true, "music.quarternote.3")])
+            } else {
+                HardwareToggle(selection: $chordMode,
+                               options: [(false, "Drums"), (true, "Chords")])
+            }
+            if chordMode {
+                Text("Custom chords")
+                    .foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                if !narrow {
+                    MicroLabel("Bank")
+                }
+                Button { if baseNote - 16 >= 0 { bank -= 1 } } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.caption.bold())
+                        .foregroundStyle(.primary.opacity(0.7))
+                        .frame(width: narrow ? 32 : 44, height: 28)
+                        .background(KeycapSurface(corner: 6))
+                }
+                LEDText(NoteNames.name(baseNote) + " – " + NoteNames.name(topNote), size: 12)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: narrow ? 100 : 116, height: 28)
+                    .background(LEDWell(corner: 6))
+                Button { if baseNote + 16 + (padCount == 32 ? 31 : 15) <= 127 { bank += 1 } } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.bold())
+                        .foregroundStyle(.primary.opacity(0.7))
+                        .frame(width: narrow ? 32 : 44, height: 28)
+                        .background(KeycapSurface(corner: 6))
+                }
+                Spacer()
+                HardwareToggle(selection: $padCount,
+                               options: [(16, "16"), (32, "32")])
+            }
+        }
+        .padding(.horizontal)
+        .onChange(of: padCount) { _, count in
+            // The right bank's lanes aren't visible in 16-pad mode
+            if count == 16 && !chordMode && seq.selectedLane >= 16 && seq.selectedLane < 32 {
+                seq.selectedLane -= 16
+            }
+        }
+        .onChange(of: bank) { _, _ in
+            // Keep the top pads within MIDI range after a bank change
+            if baseNote + (padCount == 32 ? 31 : 15) > 127 {
+                padCount = 16
+            }
+        }
+        .onChange(of: chordMode) { _, on in
+            // Keep the selected lane on a visible pad
+            if on {
+                chords = ChordBank.load()
+                seq.refreshChords()
+                if seq.selectedLane < SequencerEngine.chordLaneBase {
+                    seq.selectedLane = SequencerEngine.chordLaneBase
+                }
+            } else if seq.selectedLane >= SequencerEngine.chordLaneBase {
+                seq.selectedLane = 0
+            }
+        }
+    }
+
+    /// 4x4 pad grid per visible bank — one bank, or two side by side
+    /// (left = current bank, right = the next one up). In chord mode: the
+    /// 16 custom chord slots on one grid, lanes 32–47.
+    private var padSelector: some View {
+        GeometryReader { geo in
+            if chordMode {
+                let spacing: CGFloat = 8
+                let side = min((geo.size.width - spacing * 3 - 24) / 4,
+                               (geo.size.height - spacing * 3) / 4)
+                HStack(spacing: 0) {
+                    Spacer(minLength: spacing)
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: spacing), count: 4),
+                              spacing: spacing) {
+                        // Chord slots in Keys-tab reading order, top-left first
+                        ForEach(0..<16, id: \.self) { i in
+                            SeqChordPadButton(slot: i,
+                                              chord: chords.indices.contains(i) ? chords[i] : nil,
+                                              side: side,
+                                              velocity: UInt8(max(1, min(velocity, 127))))
+                        }
+                    }
+                    .frame(width: side * 4 + spacing * 3)
+                    Spacer(minLength: spacing)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                drumPadGrid(geo)
+            }
+        }
+    }
+
+    private func drumPadGrid(_ geo: GeometryProxy) -> some View {
+        Group {
+            let spacing: CGFloat = 8
+            let halves = padCount == 32 ? 2 : 1
+            // Same gap between the banks as between pads — the 32 pads
+            // read as one continuous 8x4 grid
+            let gap: CGFloat = halves == 2 ? spacing : 0
+            let cols = 4 * halves
+            let side = min((geo.size.width - spacing * CGFloat(cols - halves) - gap - 24) / CGFloat(cols),
+                           (geo.size.height - spacing * 3) / 4)
+            let padNames = live.activeDrumPads
+            let gridWidth = side * 4 + spacing * 3
+            // Each grid is pinned to its content width (LazyVGrid would
+            // otherwise swallow half the row and center within it); equal
+            // spacers share the leftover between the edges and the middle.
+            HStack(spacing: 0) {
+                Spacer(minLength: spacing)
+                ForEach(0..<halves, id: \.self) { half in
+                    if half > 0 { Spacer(minLength: gap) }
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: spacing), count: 4),
+                              spacing: spacing) {
+                        ForEach(0..<16, id: \.self) { i in
+                            let row = 3 - i / 4
+                            let lane = half * 16 + row * 4 + (i % 4)
+                            let note = min(baseNote + lane, 127)
+                            SeqPadButton(lane: lane, note: note,
+                                         sampleName: padNames[note], side: side,
+                                         velocity: UInt8(max(1, min(velocities[note] ?? Int(velocity), 127))))
+                        }
+                    }
+                    .frame(width: gridWidth)
+                }
+                Spacer(minLength: spacing)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private struct StepGrid: View {
+    @Environment(SequencerEngine.self) private var seq
+    @Environment(\.verticalSizeClass) private var vSizeClass
+    @State private var page = 0
+    @AppStorage("seqShowAllBars") private var showAll = false
+    /// While a paint drag is active: the value being painted, decided by the
+    /// state of the first cell touched (so a stroke adds or erases, never both).
+    @State private var paintValue: Bool?
+    /// Last step the paint stroke touched, so a haptic ticks once per cell
+    /// crossed (a tactile ratchet) rather than on every gesture sample.
+    @State private var lastPaintedStep: Int?
+
+    private var pageCount: Int { seq.stepCount > 32 ? 2 : 1 }
+    /// All-bars mode lays the 64 steps out as 4 rows of 16 — one bar per row.
+    private var showingAll: Bool { showAll && seq.stepCount > 32 }
+    private var visibleSteps: Int { showingAll ? seq.stepCount : min(seq.stepCount, 32) }
+
+    /// Grid height — shorter on iPhone landscape (compact vertical) so the
+    /// controls row above and the pad selector below both stay on screen.
+    private var gridHeight: CGFloat {
+        if vSizeClass == .compact {
+            return showingAll ? 170 : (visibleSteps == 32 ? 150 : 90)
+        }
+        return showingAll ? 280 : (visibleSteps == 32 ? 230 : 120)
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            GeometryReader { geo in
+                let columns = showingAll ? 16 : 8
+                let rows = visibleSteps / columns
+                let spacing: CGFloat = 7
+                let side = min((geo.size.width - CGFloat(columns - 1) * spacing - 24) / CGFloat(columns),
+                               (geo.size.height - CGFloat(rows - 1) * spacing) / CGFloat(rows))
+                let originX = (geo.size.width - (CGFloat(columns) * side + CGFloat(columns - 1) * spacing)) / 2
+                let originY = (geo.size.height - (CGFloat(rows) * side + CGFloat(rows - 1) * spacing)) / 2
+                VStack(spacing: spacing) {
+                    ForEach(0..<rows, id: \.self) { row in
+                        HStack(spacing: spacing) {
+                            ForEach(0..<columns, id: \.self) { col in
+                                StepCell(step: (showingAll ? 0 : page * 32) + row * columns + col,
+                                     side: side)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                // Tap toggles a cell; dragging paints every cell the finger
+                // crosses with the first cell's flipped state.
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let x = value.location.x - originX
+                            let y = value.location.y - originY
+                            guard x >= 0, y >= 0 else { return }
+                            let col = Int(x / (side + spacing))
+                            let row = Int(y / (side + spacing))
+                            guard col < columns, row < rows else { return }
+                            let step = (showingAll ? 0 : page * 32) + row * columns + col
+                            guard step < seq.stepCount else { return }
+                            if paintValue == nil {
+                                paintValue = !seq.pattern[seq.selectedLane][step]
+                                seq.recordUndoSnapshot()   // one undo step per stroke
+                            }
+                            if step != lastPaintedStep {
+                                Haptics.tick()
+                                lastPaintedStep = step
+                            }
+                            if let paintValue {
+                                seq.setStep(lane: seq.selectedLane, step: step, on: paintValue)
+                            }
+                        }
+                        .onEnded { _ in paintValue = nil; lastPaintedStep = nil }
+                )
+            }
+            .frame(height: gridHeight)
+
+            if pageCount > 1 {
+                HStack(spacing: 2) {
+                    pageButton("Bars 1–2", isOn: !showAll && page == 0) {
+                        showAll = false; page = 0
+                    }
+                    pageButton("Bars 3–4", isOn: !showAll && page == 1) {
+                        showAll = false; page = 1
+                    }
+                    pageButton("All 4 Bars", isOn: showAll) {
+                        showAll = true
+                    }
+                }
+                .padding(2)
+                .background(LEDWell(corner: 7))
+            }
+        }
+        .padding(.horizontal)
+        .onChange(of: seq.currentStep) { _, step in
+            // Follow the playhead across pages, Launchpad-style
+            if seq.isPlaying && step >= 0 && pageCount > 1 && !showAll {
+                page = step / 32
+            }
+        }
+        .onChange(of: seq.stepCount) { _, _ in
+            if page >= pageCount { page = 0 }
+        }
+    }
+
+    private func pageButton(_ label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label.uppercased())
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.5)
+                // Fixed-light ink — the LED well behind is near-black in
+                // every palette, so .primary (black in light themes) vanishes
+                .foregroundStyle(isOn ? Color.wvuGold : Color.white.opacity(0.45))
+                .frame(width: 90, height: 26)
+                .background {
+                    if isOn { KeycapSurface(active: true, corner: 5) }
+                }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct StepCell: View {
+    @Environment(SequencerEngine.self) private var seq
+    let step: Int
+    let side: CGFloat
+
+    private var isOn: Bool { seq.pattern[seq.selectedLane][step] }
+    private var othersActive: Bool {
+        for lane in 0..<SequencerEngine.lanes where lane != seq.selectedLane {
+            if seq.pattern[lane][step] { return true }
+        }
+        return false
+    }
+    private var isPlayhead: Bool { seq.currentStep == step }
+    /// Alternate shading per beat (group of 4) so bars read at a glance.
+    private var beatShade: Bool { (step / 4) % 2 == 0 }
+
+    /// OFF-cell beat shading — theme tokens (Carbon #12161C/#0C0F13
+    /// fallbacks; warm #141311/#0D0C0A in Titanium Brushed). Resolved to
+    /// plain Colors: cells must compare as Equatable Color values.
+    private static var beatDark: Color { .wvuStepOff }
+    private static var beatDarker: Color { .wvuStepOffDeep }
+
+    // Plain view, not a Button: touches are handled by the grid-level paint
+    // gesture so a single drag can set a whole run of steps.
+    var body: some View {
+        // The base fill must stay a plain Equatable Color: an AnyShapeStyle
+        // ternary defeats SwiftUI's diffing (non-Equatable box, fresh per
+        // evaluation), re-committing all 64 cells on every playhead tick
+        // instead of just the two whose ring changed. The gold gradient
+        // paints opaquely in the isOn overlay instead — identical pixels.
+        RoundedRectangle(cornerRadius: 6)
+            .fill(beatShade ? Self.beatDark : Self.beatDarker)
+            .overlay {
+                if isOn {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(LinearGradient(colors: [.wvuGoldBright, .wvuGold],
+                                             startPoint: .top, endPoint: .bottom))
+                    // Lit key catching the light along its top edge
+                    RoundedRectangle(cornerRadius: 6)
+                        .inset(by: 1)
+                        .strokeBorder(LinearGradient(
+                            colors: [.white.opacity(0.35), .clear],
+                            startPoint: .top, endPoint: .center), lineWidth: 1)
+                } else {
+                    // Unlit key sits inset into the chassis — filter-free
+                    // shade: a blurred stroke per cell would be a Gaussian
+                    // pass across the whole grid on every dirtied frame
+                    RoundedRectangle(cornerRadius: 6)
+                        .inset(by: 1)
+                        .strokeBorder(LinearGradient(
+                            colors: [.black.opacity(0.55), .black.opacity(0.1)],
+                            startPoint: .top, endPoint: .bottom), lineWidth: 2)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if othersActive {
+                    Circle()
+                        .fill(isOn ? Color.black.opacity(0.55) : Color.wvuGold.opacity(0.85))
+                        .frame(width: 6, height: 6)
+                        .padding(4)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(isPlayhead ? Color.white.opacity(0.9)
+                                  : isOn ? Color.wvuGoldBright.opacity(0.8)
+                                  : Color.white.opacity(0.06),
+                                  lineWidth: isPlayhead ? 2 : 1)
+            )
+            .frame(width: side, height: side)
+            .shadow(color: Color.wvuGold.opacity(isOn ? 0.45 : 0), radius: isOn ? 7 : 0)
+    }
+}
+
+private struct SeqPadButton: View {
+    @Environment(SequencerEngine.self) private var seq
+    @Environment(MIDIEngine.self) private var midi
+    let lane: Int
+    let note: Int
+    let sampleName: String?
+    let side: CGFloat
+    let velocity: UInt8
+    @State private var pressed = false
+    @State private var noteOnTime: Date?
+
+    private var isSelected: Bool { seq.selectedLane == lane }
+
+    private func fire() {
+        seq.selectedLane = lane
+        Haptics.pad(intensity: CGFloat(velocity) / 127)
+        midi.noteOn(UInt8(note), velocity: velocity)
+        noteOnTime = Date()
+    }
+
+    private func release() {
+        let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
+        noteOnTime = nil
+        let n = UInt8(note)
+        if elapsed < 0.08 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
+                midi.noteOff(n)
+            }
+        } else {
+            midi.noteOff(n)
+        }
+    }
+
+    var body: some View {
+        SeqLanePadSurface(pressed: pressed, selected: isSelected)
+            .overlay(alignment: .bottomLeading) {
+                Text(sampleName ?? NoteNames.name(note))
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(pressed ? Color.black
+                                     : isSelected ? Color.wvuGold
+                                     : Color.primary.opacity(0.6))
+                    .padding(5)
+            }
+            .overlay(alignment: .topTrailing) {
+                if seq.laneHasSteps(lane) {
+                    Circle()
+                        .fill(Color.wvuGold)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: Color.wvuGold.opacity(0.9), radius: 3)
+                        .padding(5)
+                }
+            }
+            .frame(width: side, height: side)
+            // UIKit touch layer: fires on touch-down with no gesture-system
+            // latency, and never drops multi-finger hits
+            .overlay(
+                PressOverlay(
+                    onDown: {
+                        pressed = true
+                        fire()
+                    },
+                    onUp: {
+                        pressed = false
+                        release()
+                    }
+                )
+            )
+    }
+}
+
+/// Lane-selector pad chrome (handoff): keycap material — not the rubber
+/// MPC pad — with the app-wide gold press fill and an amber 2px ring on
+/// the selected lane.
+private struct SeqLanePadSurface: View {
+    var pressed = false
+    var selected = false
+
+    var body: some View {
+        KeycapSurface(corner: 8)
+            .overlay {
+                if pressed {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.wvuGold)
+                }
+            }
+            .overlay {
+                if selected && !pressed {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.wvuGold, lineWidth: 2)
+                }
+            }
+    }
+}
+
+/// A custom chord slot as a sequencer lane pad (lanes 32–47): tap to
+/// select the lane and audition the chord, which sustains while held.
+/// Empty slots still select their lane so steps can be laid down first.
+private struct SeqChordPadButton: View {
+    @Environment(SequencerEngine.self) private var seq
+    @Environment(MIDIEngine.self) private var midi
+    let slot: Int
+    let chord: StoredChord?
+    let side: CGFloat
+    let velocity: UInt8
+    @State private var pressed = false
+    @State private var noteOnTime: Date?
+
+    private var lane: Int { SequencerEngine.chordLaneBase + slot }
+    private var isSelected: Bool { seq.selectedLane == lane }
+
+    private func fire() {
+        seq.selectedLane = lane
+        guard let chord else { return }
+        Haptics.pad(intensity: CGFloat(velocity) / 127)
+        for n in chord.notes {
+            midi.noteOn(UInt8(min(n, 127)), velocity: velocity)
+        }
+        noteOnTime = Date()
+    }
+
+    private func release() {
+        guard let chord else { return }
+        let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
+        noteOnTime = nil
+        let notes = chord.notes.map { UInt8(min($0, 127)) }
+        if elapsed < 0.08 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
+                for n in notes { midi.noteOff(n) }
+            }
+        } else {
+            for n in notes { midi.noteOff(n) }
+        }
+    }
+
+    var body: some View {
+        SeqLanePadSurface(pressed: pressed, selected: isSelected)
+            .opacity(chord == nil ? 0.5 : 1)
+            .overlay(alignment: .bottomLeading) {
+                Text(chord?.name ?? "—")
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(pressed ? Color.black
+                                     : isSelected ? Color.wvuGold
+                                     : Color.primary.opacity(0.6))
+                    .padding(5)
+            }
+            .overlay(alignment: .topTrailing) {
+                if seq.laneHasSteps(lane) {
+                    Circle()
+                        .fill(Color.wvuGold)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: Color.wvuGold.opacity(0.9), radius: 3)
+                        .padding(5)
+                }
+            }
+            .frame(width: side, height: side)
+            .overlay(
+                PressOverlay(
+                    onDown: {
+                        pressed = true
+                        fire()
+                    },
+                    onUp: {
+                        pressed = false
+                        release()
+                    }
+                )
+            )
+    }
+}
+
+/// Icon variant of `HardwareToggle` for compact widths, built from the same
+/// materials: options in an LED well, the active one a raised keycap.
+private struct SeqIconToggle: View {
+    @Binding var selection: Bool
+    let options: [(value: Bool, icon: String)]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options.indices, id: \.self) { i in
+                let option = options[i]
+                let isOn = selection == option.value
+                Button {
+                    Haptics.tick()
+                    selection = option.value
+                } label: {
+                    Image(systemName: option.icon)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(isOn ? Color.wvuGold : Color.white.opacity(0.45))
+                        .frame(width: 34, height: 26)
+                        .background {
+                            if isOn { KeycapSurface(active: true, corner: 5) }
+                        }
+                }
+            }
+        }
+        .padding(2)
+        .background(LEDWell(corner: 7))
+    }
+}

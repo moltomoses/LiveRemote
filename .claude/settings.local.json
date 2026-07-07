@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xcodebuild -project LiveRemote.xcodeproj -scheme LiveRemote -destination 'generic/platform=iOS Simulator' build1)",
+      "Read(//private/tmp/**)",
+      "Bash(xcrun simctl *)",
+      "Bash(python3 -c ' *)",
+      "Bash(python3 *)"
+    ]
+  }
+}

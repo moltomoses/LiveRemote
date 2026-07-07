@@ -1,0 +1,177 @@
+import SwiftUI
+import Observation
+
+/// App-wide help mode: the transport's ? key turns it on, and any control
+/// carrying `.helpTap` describes itself in the transport banner instead of
+/// acting. Shared (like ThemeStore) so tab content participates, not just
+/// the transport row.
+@Observable
+@MainActor
+final class HelpSystem {
+    static let shared = HelpSystem()
+
+    var active = ProcessInfo.processInfo.environment["SHOW_HELP"] == "1"
+    var topic: HelpInfo?
+
+    func toggle() {
+        active.toggle()
+        topic = nil
+    }
+
+    private init() {}
+}
+
+extension View {
+    /// In help mode, a tap on this control shows `info` in the help banner
+    /// instead of performing the control's action.
+    @MainActor
+    func helpTap(_ info: HelpInfo) -> some View {
+        overlay {
+            if HelpSystem.shared.active {
+                Button {
+                    Haptics.tick()
+                    HelpSystem.shared.topic = info
+                } label: {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct HelpInfo: Equatable {
+    let title: String
+    let tap: String
+    var hold: String?
+
+    // MARK: Transport
+
+    static let play = HelpInfo(title: "Play / Stop",
+                               tap: "Starts or stops Live's transport.",
+                               hold: "Hold: continue from where you stopped, or return to the start.")
+    static let stopAll = HelpInfo(title: "Stop All / Panic",
+                                  tap: "Stops all session clips and the app's sequencer, and silences any stuck notes.")
+    static let record = HelpInfo(title: "Arrangement Record",
+                                 tap: "Toggles recording into Live's arrangement.",
+                                 hold: "Hold: record quantization, arrangement overdub, and Capture MIDI.")
+    static let capture = HelpInfo(title: "Capture MIDI",
+                                  tap: "Pulls the notes you just played into a clip — even though you weren't recording.")
+    static let metronome = HelpInfo(title: "Metronome",
+                                    tap: "Toggles Live's click.",
+                                    hold: "Hold: count-in length.")
+    static let loop = HelpInfo(title: "Arrangement Loop",
+                               tap: "Toggles Live's arrangement loop.")
+    static let punchIn = HelpInfo(title: "Punch In",
+                                  tap: "Recording starts only once the playhead enters the loop region.")
+    static let punchOut = HelpInfo(title: "Punch Out",
+                                   tap: "Recording stops when the playhead leaves the loop region.")
+    static let position = HelpInfo(title: "Song Position",
+                                   tap: "The playhead as bar.beat. Tap to return to the start of the song.")
+    static let cuePrev = HelpInfo(title: "Previous Locator",
+                                  tap: "Jumps to the previous locator in the arrangement.")
+    static let cueNext = HelpInfo(title: "Next Locator",
+                                  tap: "Jumps to the next locator in the arrangement.",
+                                  hold: "Hold: jump to a locator by name, or add/delete one at the playhead.")
+    static let quantize = HelpInfo(title: "Record Quantise · Count-In",
+                                   tap: "QNT: notes snap to the grid as you record — tap to toggle on (green) or off (red). C-IN: how many bars the metronome counts in before recording.",
+                                   hold: "Hold: choose the quantise grid or the count-in length.")
+    static let undo = HelpInfo(title: "Undo",
+                               tap: "Undoes in Live — or the sequencer pattern while on the Seq tab (gold).")
+    static let redo = HelpInfo(title: "Redo",
+                               tap: "Redoes in Live — or the sequencer pattern while on the Seq tab (gold).")
+    static let insert = HelpInfo(title: "Insert Track",
+                                 tap: "Adds a MIDI track to the end of the set.",
+                                 hold: "Hold: insert an audio track instead.")
+    static let save = HelpInfo(title: "Save Set",
+                               tap: "Saves the Live set on the Mac.")
+    static let tempo = HelpInfo(title: "Tempo",
+                                tap: "− / + nudge by 1 BPM. Drag the number to scrub, tap it to type a BPM.")
+    static let tapTempo = HelpInfo(title: "Tap Tempo",
+                                   tap: "Tap along in time — the spacing of your taps sets Live's tempo.")
+    static let browser = HelpInfo(title: "Library Browser",
+                                  tap: "Browse Live's sounds and load them onto the selected track.")
+    static let setup = HelpInfo(title: "Setup",
+                                tap: "Connection settings. The dot shows the Live link: green = connected.")
+
+    // MARK: Pads
+
+    static let padsGrid = HelpInfo(title: "Pads",
+                                   tap: "Velocity-sensitive pads playing the selected track. Names come from the track's drum rack when it has one.",
+                                   hold: "In Chords mode, tap an empty pad to start capturing — play notes on the Keys tab, then tap the pad again to store the chord.")
+    static let padsMode = HelpInfo(title: "Drums / Chords",
+                                   tap: "Drums plays single notes. Chords plays your stored chord bank — one pad per chord.")
+    static let padsBank = HelpInfo(title: "Pad Bank",
+                                   tap: "Steps the pads up or down through the note range. The readout shows the current span.")
+    static let padsCount = HelpInfo(title: "16 / 32 Pads",
+                                    tap: "One bank of 16, or two stacked banks of 32.")
+    static let velocity = HelpInfo(title: "Velocity",
+                                   tap: "How hard notes play (1–127). In Drums mode it's remembered per pad — the last-hit pad is the one you're editing.")
+
+    // MARK: Keys
+
+    static let keysOctave = HelpInfo(title: "Octave",
+                                     tap: "Shifts both keyboard manuals up or down an octave.")
+    static let keysMode = HelpInfo(title: "Play / Edit",
+                                   tap: "Play sounds notes as you touch keys. Edit is silent — use it to pick chord notes without triggering Live.")
+    static let keysChordPads = HelpInfo(title: "Chord Pads",
+                                        tap: "Tap to play a stored chord. Tap an empty slot to capture one from the keyboard.",
+                                        hold: "Hold a pad to record, build, edit, move, copy, or clear it.")
+
+    // MARK: Sequencer
+
+    static let seqPlay = HelpInfo(title: "Run",
+                                  tap: "Starts and stops the step sequencer. It plays the selected track directly — Live's transport doesn't need to be running.")
+    static let seqSteps = HelpInfo(title: "Pattern Length",
+                                   tap: "16, 32, or 64 steps — 1, 2, or 4 bars of sixteenths.")
+    static let seqDuplicate = HelpInfo(title: "Duplicate Pattern",
+                                       tap: "Doubles the pattern length and copies the existing steps into the new half.")
+    static let seqPrint = HelpInfo(title: "Print to Clip",
+                                   tap: "Writes the pattern into a session clip on the selected track.",
+                                   hold: "Hold: pick the target track.")
+    static let seqGate = HelpInfo(title: "Gate Length",
+                                  tap: "How long each step's note holds on this lane — from a 50 ms stab to 4 beats.")
+    static let seqFills = HelpInfo(title: "Fills",
+                                   tap: "Stamps a rhythm preset onto the selected lane — hats, claves, breaks, random fills.")
+    static let seqClear = HelpInfo(title: "Clear",
+                                   tap: "Clears the selected lane, or the whole pattern.")
+    static let seqGrid = HelpInfo(title: "Step Grid",
+                                  tap: "Tap a cell to toggle a step; drag to paint a run. A small dot means other lanes also hit that step.")
+    static let seqPads = HelpInfo(title: "Lane Picker",
+                                  tap: "Chooses which drum note (or chord) the step grid edits — same banks as the Pads tab.")
+
+    // MARK: Session
+
+    static let sessionRec = HelpInfo(title: "Session Record",
+                                     tap: "Records into session clip slots on every armed track — the Launchpad-style record.")
+    static let sessionBackArr = HelpInfo(title: "Back to Arrangement",
+                                         tap: "Hands playback back to the arrangement after session clips have taken over.")
+    static let sessionFixed = HelpInfo(title: "Fixed Length",
+                                       tap: "New recordings stop and loop themselves after the set bar count.",
+                                       hold: "Hold: choose 1–8 bars.")
+    static let sessionTrackCtrl = HelpInfo(title: "Track Controls",
+                                           tap: "What the button row under the grid does: stop clip, arm, mute, or solo each track.")
+    static let sessionGrid = HelpInfo(title: "Clip Grid",
+                                      tap: "Tap a clip to launch it. Empty slot on an armed track (tinted red): records into it. Empty slot on an unarmed track: stops that track. The right column fires whole scenes.",
+                                      hold: "Hold a clip for select / duplicate / double loop / quantise / delete.")
+
+    // MARK: Mixer
+
+    static let mixerPan = HelpInfo(title: "Pan",
+                                   tap: "Drag the thumb to pan the track. Double-tap to snap back to center.")
+    static let mixerFader = HelpInfo(title: "Volume",
+                                     tap: "Drag to set track volume. Double-tap to snap to unity — the marked line.")
+    static let mixerMSA = HelpInfo(title: "Mute · Solo · Arm",
+                                   tap: "Per-track toggles, mirrored live from Live.")
+    static let mixerDevices = HelpInfo(title: "Devices",
+                                       tap: "The selected track's device chain. Tap a device to edit its parameters.")
+
+    // MARK: Commands
+
+    static let cmdsBanks = HelpInfo(title: "Banks",
+                                    tap: "Six layouts of command keys. Tap a pill to switch.",
+                                    hold: "Hold a pill to rename or clear that bank.")
+    static let cmdsGrid = HelpInfo(title: "Command Keys",
+                                   tap: "Each key fires a Live command; toggles carry a state LED.",
+                                   hold: "Hold a key to reassign it; tap an empty key to assign one.")
+}
