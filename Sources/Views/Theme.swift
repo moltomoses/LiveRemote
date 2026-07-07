@@ -37,6 +37,10 @@ struct ThemePalette: Identifiable, Equatable {
     var stepOff: Color? = nil
     var stepOffDeep: Color? = nil
     var emptySlotFill: Color? = nil
+    /// Painted livery band across the chassis (the striped-faceplate
+    /// signature) — drawn by the hardware background under the texture
+    /// layers so it reads as enamel on the metal.
+    var stripe: Color? = nil
 
     private static func rgb(_ hex: UInt32) -> Color {
         Color(red: Double((hex >> 16) & 0xFF) / 255,
@@ -330,17 +334,18 @@ struct ThemePalette: Identifiable, Equatable {
 
     // MARK: Old-gear tributes (no trademarks)
 
-    /// After the FET limiter: black brushed steel, warm meter-lamp glow.
-    /// (The painted blue band would need a chassis-stripe token — deferred.)
+    /// After the FET limiter: blue-black brushed steel, the painted blue
+    /// band, warm meter-lamp glow.
     static let blueStripe = ThemePalette(
-        id: "Blue Stripe", gold: rgb(0xFFC96B), blue: rgb(0x191B20),
-        navy: rgb(0x141518), surface: rgb(0x262930), isLight: false,
+        id: "Blue Stripe", gold: rgb(0xFFC96B), blue: rgb(0x1A1E28),
+        navy: rgb(0x121419), surface: rgb(0x272C38), isLight: false,
         flair: .hardware,
-        panel: rgb(0x101114), ledWell: rgb(0x0A0806), accentBright: rgb(0xFFE0A0),
+        panel: rgb(0x0F1218), ledWell: rgb(0x0A0806), accentBright: rgb(0xFFE0A0),
         texture: .brushed, hotLEDs: true,
         dimInk: rgb(0xF2ECDC),
-        stepOff: rgb(0x111216), stepOffDeep: rgb(0x0B0C0F),
-        emptySlotFill: rgb(0x0F1013))
+        stepOff: rgb(0x10131A), stepOffDeep: rgb(0x0A0D13),
+        emptySlotFill: rgb(0x0E1117),
+        stripe: rgb(0x33456B))
 
     /// After the opto compressor: cream enamel, oxide-brown legends,
     /// tungsten VU warmth. Light, and deliberately not hot — meter lamps
@@ -703,6 +708,24 @@ struct WVUBackground: View {
             RadialGradient(colors: [.clear, .black.opacity(palette.isLight ? 0.12 : 0.35)],
                            center: UnitPoint(x: 0.5, y: 0.05),
                            startRadius: span * 0.5, endRadius: span * 1.15)
+            if let stripe = palette.stripe {
+                // Painted livery band, tucked under the tab strip. Drawn
+                // before the grain/sheen so the texture rides over it —
+                // enamel on the metal, not a floating UI element.
+                VStack(spacing: 0) {
+                    Spacer().frame(height: 148)
+                    Rectangle()
+                        .fill(stripe)
+                        .frame(height: 16)
+                        .overlay(alignment: .top) {
+                            Color.black.opacity(0.3).frame(height: 1)
+                        }
+                        .overlay(alignment: .bottom) {
+                            Color.white.opacity(0.07).frame(height: 1)
+                        }
+                    Spacer(minLength: 0)
+                }
+            }
             if palette.texture == .brushed {
                 // Brushed metal: horizontal hairline grain plus one diagonal
                 // sheen band (~115°) across the chassis. On light metal the
