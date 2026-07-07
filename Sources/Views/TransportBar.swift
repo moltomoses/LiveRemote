@@ -703,9 +703,9 @@ struct TransportBar: View {
             }
             .helpTap(.tempo)
 
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 VStack(spacing: 0) {
-                    LEDText("\(Int(live.tempo.rounded()))", size: 34, weight: .bold, glow: true)
+                    LEDText("\(Int(live.tempo.rounded()))", size: 44, weight: .bold, glow: true)
                     LEDCaption("BPM")
                 }
                 .contentShape(Rectangle())
