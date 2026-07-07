@@ -385,6 +385,10 @@ private struct PianoKeyboard: View {
 
     @State private var pressedNotes: Set<Int> = []
     @State private var noteOnTimes: [Int: Date] = [:]
+    /// Notes whose press was routed to the arp — the release must take the
+    /// same route, even if the toggle flipped mid-hold (re-reading it at
+    /// lift orphaned a direct note-on into a stuck note).
+    @State private var arpRouted: Set<Int> = []
 
     var body: some View {
         GeometryReader { geo in
@@ -442,6 +446,7 @@ private struct PianoKeyboard: View {
         onStrike(note)
         Haptics.key(intensity: CGFloat(velocity) / 127)
         if arp.keysArpOn {
+            arpRouted.insert(note)
             arp.noteOn(UInt8(note), velocity: velocity, style: .cycle)
         } else {
             midi.noteOn(UInt8(note), velocity: velocity)
@@ -456,7 +461,7 @@ private struct PianoKeyboard: View {
         let elapsed = noteOnTimes[note].map { Date().timeIntervalSince($0) } ?? 0
         noteOnTimes[note] = nil
         let n = UInt8(note)
-        if arp.keysArpOn {
+        if arpRouted.remove(note) != nil {
             arp.noteOff(n)
         } else if elapsed < 0.08 {
             DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
@@ -637,6 +642,9 @@ private struct ChordPad: View {
     @State private var pressed = false
     @State private var noteOnTime: Date?
     @State private var showActions = false
+    /// Whether this press was routed to the arp — the release must take the
+    /// same route even if the toggle flipped mid-hold.
+    @State private var routedToArp = false
 
     /// Keycap material normally; the existing gold press fill while held.
     @ViewBuilder private var keycap: some View {
@@ -739,7 +747,8 @@ private struct ChordPad: View {
     private func fire() {
         guard let chord else { return }
         Haptics.pad(intensity: CGFloat(velocity) / 127)
-        if arp.keysArpOn {
+        routedToArp = arp.keysArpOn
+        if routedToArp {
             // Held chord pads arpeggiate their chord tones
             for n in chord.notes {
                 arp.noteOn(UInt8(min(n, 127)), velocity: velocity, style: .cycle)
@@ -757,7 +766,7 @@ private struct ChordPad: View {
         let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
         noteOnTime = nil
         let notes = chord.notes.map { UInt8(min($0, 127)) }
-        if arp.keysArpOn {
+        if routedToArp {
             for n in notes { arp.noteOff(n) }
         } else if elapsed < 0.08 {
             DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {

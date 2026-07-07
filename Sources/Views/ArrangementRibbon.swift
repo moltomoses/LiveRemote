@@ -16,6 +16,11 @@ struct ArrangementRibbon: View {
     @Environment(LiveController.self) private var live
     @State private var dragStartX: CGFloat?
     @State private var lastSentBeat = -1
+    /// Domain frozen at first touch. Scrubbing optimistically moves
+    /// currentBeat, which feeds endBeats — computing against the live
+    /// domain let a hold at the right edge ratchet the position outward
+    /// forever (each send grew the domain, which moved the next send).
+    @State private var dragDomain: Float?
 
     /// Ribbon domain in beats: the song's own extent, padded so the
     /// playhead never pins to the right edge; 64-beat floor for fresh sets.
@@ -93,19 +98,28 @@ struct ArrangementRibbon: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in
-                        if dragStartX == nil { dragStartX = g.location.x }
+                        if dragStartX == nil {
+                            dragStartX = g.location.x
+                            dragDomain = end   // freeze for the whole gesture
+                        }
                         // A finger is a tap until it travels — don't scrub
                         // (and glitch playback) on what ends as a snap-jump.
                         guard abs(g.location.x - (dragStartX ?? 0)) > 6 else { return }
-                        let beats = Float(max(0, min(g.location.x / max(w, 1), 1))) * end
+                        let domain = dragDomain ?? end
+                        let beats = Float(max(0, min(g.location.x / max(w, 1), 1))) * domain
                         if Int(beats) != lastSentBeat {
                             lastSentBeat = Int(beats)
                             live.setSongPosition(beats)
                         }
                     }
                     .onEnded { g in
-                        defer { dragStartX = nil; lastSentBeat = -1 }
-                        guard let startX = dragStartX,
+                        let domain = dragDomain ?? end
+                        let scrubbed = lastSentBeat != -1
+                        defer { dragStartX = nil; dragDomain = nil; lastSentBeat = -1 }
+                        // A gesture that ever scrubbed already did its job —
+                        // ending near the origin must not fire a second,
+                        // contradictory snap-jump.
+                        guard let startX = dragStartX, !scrubbed,
                               abs(g.location.x - startX) <= 6 else { return }
                         // Tap: snap to a locator within 12 pt, else the bar.
                         Haptics.tick()
@@ -114,7 +128,7 @@ struct ArrangementRibbon: View {
                         }), abs(toX(cue.time) - startX) <= 12 {
                             live.jumpToCue(cue.id)
                         } else {
-                            let beats = Float(max(0, min(startX / max(w, 1), 1))) * end
+                            let beats = Float(max(0, min(startX / max(w, 1), 1))) * domain
                             let bar = (beats / beatsPerBar).rounded(.down)
                             live.setSongPosition(bar * beatsPerBar)
                         }

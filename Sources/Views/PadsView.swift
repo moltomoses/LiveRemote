@@ -318,11 +318,15 @@ private struct PadButton: View {
     let onPlay: () -> Void
     @State private var pressed = false
     @State private var noteOnTime: Date?
+    /// Whether this press was routed to note repeat — the release must take
+    /// the same route even if the toggle flipped mid-hold.
+    @State private var routedToArp = false
 
     private func fire() {
         onPlay()
         Haptics.pad(intensity: CGFloat(velocity) / 127)
-        if arp.padRepeatOn {
+        routedToArp = arp.padRepeatOn
+        if routedToArp {
             arp.noteOn(UInt8(note), velocity: velocity, style: .repeatAll)
         } else {
             midi.noteOn(UInt8(note), velocity: velocity)
@@ -337,7 +341,7 @@ private struct PadButton: View {
         let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
         noteOnTime = nil
         let n = UInt8(note)
-        if arp.padRepeatOn {
+        if routedToArp {
             arp.noteOff(n)
         } else if elapsed < 0.08 {
             DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
@@ -428,6 +432,9 @@ private struct ChordPlayPad: View {
     let size: CGFloat
     @State private var pressed = false
     @State private var noteOnTime: Date?
+    /// Whether this press was routed to note repeat — the release must take
+    /// the same route even if the toggle flipped mid-hold.
+    @State private var routedToArp = false
 
     var body: some View {
         MPCPadSurface(pressed: pressed, selected: false, corner: 10)
@@ -471,7 +478,8 @@ private struct ChordPlayPad: View {
     private func fire() {
         guard let chord else { return }
         Haptics.pad(intensity: CGFloat(velocity) / 127)
-        if arp.padRepeatOn {
+        routedToArp = arp.padRepeatOn
+        if routedToArp {
             // Note repeat retriggers the whole chord each step
             for n in chord.notes {
                 arp.noteOn(UInt8(min(n, 127)), velocity: velocity, style: .repeatAll)
@@ -489,7 +497,7 @@ private struct ChordPlayPad: View {
         let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
         noteOnTime = nil
         let notes = chord.notes.map { UInt8(min($0, 127)) }
-        if arp.padRepeatOn {
+        if routedToArp {
             for n in notes { arp.noteOff(n) }
         } else if elapsed < 0.08 {
             DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {

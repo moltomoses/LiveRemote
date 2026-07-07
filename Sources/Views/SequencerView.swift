@@ -557,8 +557,12 @@ private struct StepCell: View {
                 }
             }
             .overlay(
+                // Playhead ring flips to dark ink on the light finishes —
+                // white-on-light was invisible on their pale off cells.
                 RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(isPlayhead ? Color.white.opacity(0.9)
+                    .strokeBorder(isPlayhead ? (ThemeStore.shared.current.isLight
+                                                ? Color.black.opacity(0.65)
+                                                : Color.white.opacity(0.9))
                                   : isOn ? Color.wvuGoldBright.opacity(0.8)
                                   : Color.white.opacity(0.06),
                                   lineWidth: isPlayhead ? 2 : 1)

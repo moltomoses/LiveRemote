@@ -107,6 +107,16 @@ final class MIDIEngine {
             controlChange(120, value: 0, channel: channel)
             controlChange(123, value: 0, channel: channel)
         }
+        // The sequencer and arp send note-ons stamped up to 250 ms in the
+        // future; any already in flight will sound AFTER an immediate panic
+        // (bad on backgrounding — the app is suspended before it could send
+        // their offs). Chase with a second panic stamped past the largest
+        // lookahead so it lands last on the Mac.
+        let chase = hostTime(uptimeNanos: DispatchTime.now().uptimeNanoseconds + 320_000_000)
+        for channel: UInt8 in 0..<16 {
+            sendChannelVoice(status: 0xB0 | channel, data1: 120, data2: 0, at: chase)
+            sendChannelVoice(status: 0xB0 | channel, data1: 123, data2: 0, at: chase)
+        }
     }
 
     private func sendChannelVoice(status: UInt8, data1: UInt8, data2: UInt8,

@@ -456,7 +456,10 @@ struct CommandsView: View {
                             .font(.system(size: 10, weight: .bold))
                             .tracking(0.8)
                             .lineLimit(1)
-                            .foregroundStyle(isOn ? Color.wvuGold : .primary.opacity(0.55))
+                            // Fixed-light ink: the strip sits in an LED well,
+                            // which stays near-black in light themes — .primary
+                            // (black there) would vanish on it.
+                            .foregroundStyle(isOn ? Color.wvuGold : Color.wvuDimInk.opacity(0.55))
                             .padding(.horizontal, 10)
                             .frame(height: 26)
                             .background {

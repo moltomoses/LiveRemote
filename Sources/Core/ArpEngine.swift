@@ -60,7 +60,7 @@ final class ArpEngine {
     }
 
     var mode: Mode = Mode(rawValue: UserDefaults.standard.integer(forKey: "arpMode")) ?? .up {
-        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "arpMode"); syncHeld() }
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "arpMode"); syncSettings() }
     }
     /// Shared by both styles — the Pads repeat rate and Keys arp rate are
     /// one setting, like a hardware controller's single time-division row.
@@ -68,11 +68,11 @@ final class ArpEngine {
         let v = UserDefaults.standard.object(forKey: "arpRate") as? Int
         return ArpEngine.rates.indices.contains(v ?? -1) ? v! : 3   // default 1/16
     }() {
-        didSet { UserDefaults.standard.set(rateIndex, forKey: "arpRate") }
+        didSet { UserDefaults.standard.set(rateIndex, forKey: "arpRate"); syncSettings() }
     }
     /// Octave span for `.cycle` (1 = held notes as-is).
     var octaves: Int = max(1, min(UserDefaults.standard.object(forKey: "arpOctaves") as? Int ?? 1, 3)) {
-        didSet { UserDefaults.standard.set(octaves, forKey: "arpOctaves"); syncHeld() }
+        didSet { UserDefaults.standard.set(octaves, forKey: "arpOctaves"); syncSettings() }
     }
 
     /// True while the clock is running — drives the LED on the toggle.
@@ -97,6 +97,7 @@ final class ArpEngine {
             // pager's touch-up, but never mix styles in one run)
             releaseAll()
             self.style = style
+            syncSettings()
         }
         held.removeAll { $0.note == note }
         held.append(Held(note: note, velocity: velocity))
@@ -122,6 +123,13 @@ final class ArpEngine {
 
     private let queue = DispatchQueue(label: "arp", qos: .userInteractive)
     private var playbackHeld: [Held] = []
+    /// Queue-confined copies of the knob settings — the tick must never
+    /// read main-thread-written properties directly (same discipline as the
+    /// sequencer's syncPlayback snapshots).
+    private var playbackStyle: Style = .cycle
+    private var playbackMode: Mode = .up
+    private var playbackOctaves = 1
+    private var playbackRate = 3
     private var stepPos = 0
     private var nextDeadline: DispatchTime = .now()
     private var generation = 0   // invalidates queued ticks after stop
@@ -147,10 +155,22 @@ final class ArpEngine {
         queue.async { [weak self] in self?.playbackHeld = snapshot }
     }
 
+    private func syncSettings() {
+        let s = style, m = mode, o = octaves, r = rateIndex
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.playbackStyle = s
+            self.playbackMode = m
+            self.playbackOctaves = o
+            self.playbackRate = r
+        }
+    }
+
     private func startClock() {
         isRunning = true
         generation += 1
         let gen = generation
+        syncSettings()
         queue.async { [weak self] in
             guard let self else { return }
             self.stepPos = 0
@@ -194,7 +214,7 @@ final class ArpEngine {
     /// immediately.
     private func cycleSequence() -> [Held] {
         let base: [Held]
-        switch mode {
+        switch playbackMode {
         case .asPlayed, .random:
             base = playbackHeld
         case .up, .upDown:
@@ -203,13 +223,13 @@ final class ArpEngine {
             base = playbackHeld.sorted { $0.note > $1.note }
         }
         var seq: [Held] = []
-        for oct in 0..<max(1, octaves) {
+        for oct in 0..<max(1, playbackOctaves) {
             for h in base {
                 let n = Int(h.note) + oct * 12
                 if n <= 127 { seq.append(Held(note: UInt8(n), velocity: h.velocity)) }
             }
         }
-        if mode == .upDown, seq.count > 2 {
+        if playbackMode == .upDown, seq.count > 2 {
             // Classic exclusive up-down: endpoints aren't doubled
             seq += seq.dropFirst().dropLast().reversed()
         }
@@ -221,7 +241,8 @@ final class ArpEngine {
         guard !playbackHeld.isEmpty else { return }
 
         // Re-read every tick so tempo and rate changes apply live
-        let interval = Self.rates[rateIndex].beats * 60.0 / Double(max(tempo(), 20))
+        let rate = Self.rates.indices.contains(playbackRate) ? playbackRate : 3
+        let interval = Self.rates[rate].beats * 60.0 / Double(max(tempo(), 20))
         let look = lookahead(interval: interval)
         let baseNanos = nextDeadline.uptimeNanoseconds + UInt64(look * 1_000_000_000)
         let stepHost = midi?.hostTime(uptimeNanos: baseNanos) ?? 0
@@ -231,13 +252,13 @@ final class ArpEngine {
         let offHost = midi?.hostTime(uptimeNanos: baseNanos + UInt64(duration * 1_000_000_000)) ?? 0
 
         var fired: [(note: UInt8, velocity: UInt8)] = []
-        switch style {
+        switch playbackStyle {
         case .repeatAll:
             fired = playbackHeld.map { ($0.note, $0.velocity) }
         case .cycle:
             let seq = cycleSequence()
             if !seq.isEmpty {
-                let pick = mode == .random ? seq.randomElement()! : seq[stepPos % seq.count]
+                let pick = playbackMode == .random ? seq.randomElement()! : seq[stepPos % seq.count]
                 fired = [(pick.note, pick.velocity)]
             }
         }
