@@ -412,6 +412,126 @@ struct ThemePalette: Identifiable, Equatable {
         stepOff: rgb(0x39414A), stepOffDeep: rgb(0x313943),
         emptySlotFill: rgb(0x373F48))
 
+    /// After the 1982 drum computer: cream molded face, oxide-red legends,
+    /// red seven-segment displays, painted red livery band.
+    static let drumComputer = ThemePalette(
+        id: "Drum Computer", gold: rgb(0xC23B2E), blue: rgb(0xE0D8C2),
+        navy: rgb(0xE8E1CE), surface: rgb(0xF5EFDE), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xD9D1B8), ledWell: rgb(0x150808), accentBright: rgb(0xE8635A),
+        hotLEDs: true,
+        stepOff: rgb(0xCFC6AA), stepOffDeep: rgb(0xC2B899),
+        emptySlotFill: rgb(0xD3CAAE),
+        stripe: rgb(0xB8433A))
+
+    /// After the 1994 beat machine: putty-gray chassis, gray rubber pads,
+    /// green LCD ink split from the chassis accent via ledInk.
+    static let threeThousand = ThemePalette(
+        id: "Three-Thousand", gold: rgb(0x1F7A42), blue: rgb(0xC7C4BC),
+        navy: rgb(0xCFCCC4), surface: rgb(0xEBE9E2), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xC0BDB4), ledWell: rgb(0x06120A), accentBright: rgb(0x35C46C),
+        hotLEDs: true,
+        stepOff: rgb(0xBDB9AF), stepOffDeep: rgb(0xB0ACA1),
+        emptySlotFill: rgb(0xC1BDB3),
+        ledInk: rgb(0x40E873), ledInkBright: rgb(0x96FFAE))
+
+    /// After the 1974 tape delay: deep green enamel over brushed steel,
+    /// warm amber lamp glow.
+    static let tapeEcho = ThemePalette(
+        id: "Tape Echo", gold: rgb(0xFFB042), blue: rgb(0x16241C),
+        navy: rgb(0x0A120D), surface: rgb(0x2A4232), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x101B14), ledWell: rgb(0x0A0B06), accentBright: rgb(0xFFD07E),
+        texture: .brushed, hotLEDs: true,
+        dimInk: rgb(0xE6E9D8),
+        stepOff: rgb(0x101A13), stepOffDeep: rgb(0x0A110C),
+        emptySlotFill: rgb(0x0E1811))
+
+    /// After the 1983 FM keyboard: umber-black membrane face, backlit
+    /// mint LCD. Flat — no grain on molded plastic.
+    static let algorithm = ThemePalette(
+        id: "Algorithm", gold: rgb(0x3EE6B0), blue: rgb(0x1C1917),
+        navy: rgb(0x0C0B09), surface: rgb(0x322E28), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x141210), ledWell: rgb(0x04100C), accentBright: rgb(0x8AF5D2),
+        hotLEDs: true,
+        dimInk: rgb(0xE4E8E2),
+        stepOff: rgb(0x131110), stepOffDeep: rgb(0x0C0B0A),
+        emptySlotFill: rgb(0x100E0D))
+
+    /// After the 1984 polysynth: graphite chassis, coral-red accent,
+    /// cobalt livery band.
+    static let oneOhSix = ThemePalette(
+        id: "One-Oh-Six", gold: rgb(0xFF4F42), blue: rgb(0x1A1B1E),
+        navy: rgb(0x0B0C0E), surface: rgb(0x2E3036), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x131417), ledWell: rgb(0x120606), accentBright: rgb(0xFF8578),
+        hotLEDs: true,
+        stepOff: rgb(0x121316), stepOffDeep: rgb(0x0C0D10),
+        emptySlotFill: rgb(0x101114),
+        stripe: rgb(0x2E5FB8))
+
+    /// After the classic British preamp: storm blue-gray steel, red knob
+    /// accent, cream engraved legends, brushed grain.
+    static let seventyThree = ThemePalette(
+        id: "Seventy-Three", gold: rgb(0xF05045), blue: rgb(0x222A32),
+        navy: rgb(0x0F141A), surface: rgb(0x364049), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x192028), ledWell: rgb(0x0E0808), accentBright: rgb(0xFF8A7E),
+        texture: .brushed, hotLEDs: true,
+        dimInk: rgb(0xEDE6D4),
+        stepOff: rgb(0x141A20), stepOffDeep: rgb(0x0D1218),
+        emptySlotFill: rgb(0x12181E))
+
+    /// After the 1982 wavetable synth: royal-blue chassis, ice-cyan
+    /// legends and displays.
+    static let waveBlue = ThemePalette(
+        id: "Wave Blue", gold: rgb(0x6FD2FF), blue: rgb(0x152355),
+        navy: rgb(0x0A1330), surface: rgb(0x24397A), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x101C46), ledWell: rgb(0x040A18), accentBright: rgb(0xA8E6FF),
+        hotLEDs: true,
+        dimInk: rgb(0xDCE6F5),
+        stepOff: rgb(0x101B40), stepOffDeep: rgb(0x0A1230),
+        emptySlotFill: rgb(0x0E1838))
+
+    /// After the tapeless studio: jet black, red function keys,
+    /// phosphor-green display ink split from the red accent.
+    static let terminal = ThemePalette(
+        id: "Terminal", gold: rgb(0xFF453A), blue: rgb(0x121212),
+        navy: rgb(0x060606), surface: rgb(0x262626), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x0D0D0D), ledWell: rgb(0x041006), accentBright: rgb(0xFF7A70),
+        hotLEDs: true,
+        stepOff: rgb(0x111111), stepOffDeep: rgb(0x0B0B0B),
+        emptySlotFill: rgb(0x0F0F0F),
+        ledInk: rgb(0x46F06E), ledInkBright: rgb(0x9CFFB4))
+
+    /// After the 1973 west-coast suitcase: mid slate-blue panel, magenta
+    /// accent — the family's second mid-tone chassis after Grey Meanie.
+    static let easel = ThemePalette(
+        id: "Easel", gold: rgb(0xFF5FA2), blue: rgb(0x47505E),
+        navy: rgb(0x4E5765), surface: rgb(0x626C7A), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x414A57), ledWell: rgb(0x0C0E12), accentBright: rgb(0xFF9AC6),
+        hotLEDs: true,
+        dimInk: rgb(0xECEDF0),
+        stepOff: rgb(0x3E4754), stepOffDeep: rgb(0x363E4A),
+        emptySlotFill: rgb(0x3C4551))
+
+    /// After the 1964 combo organ: cherry-oxide tolex, warm cream legends
+    /// and lamp-white LEDs.
+    static let compactRed = ThemePalette(
+        id: "Compact Red", gold: rgb(0xF5E7C8), blue: rgb(0x481318),
+        navy: rgb(0x290A0D), surface: rgb(0x6B1F26), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x390E13), ledWell: rgb(0x120708), accentBright: rgb(0xFFF6E0),
+        texture: .brushed, hotLEDs: true,
+        dimInk: rgb(0xF2E4D6),
+        stepOff: rgb(0x3F1116), stepOffDeep: rgb(0x320D11),
+        emptySlotFill: rgb(0x3B1015))
+
     /// Deep violet with hot pink accent.
     static let synthwave = ThemePalette(
         id: "Synthwave", gold: rgb(0xFF2D95), blue: rgb(0x241247),
@@ -490,11 +610,11 @@ struct ThemePalette: Identifiable, Equatable {
         id: "Starlight", gold: rgb(0x8E7440), blue: rgb(0xEAE4D8),
         navy: rgb(0xF7F4EE), surface: rgb(0xFFFFFF), isLight: true, flair: .swirl)
 
-    /// The shipping list: thirty-two hardware-family finishes — the twenty
+    /// The shipping list: forty-two hardware-family finishes — the twenty
     /// dark metals ordered by hue (neutrals, warm metals, greens, blues,
-    /// violets, pinks), then the six light finishes, then the six old-gear
-    /// tributes. The legacy WVU/classic palettes above stay defined but
-    /// unlisted — restore any of them by adding it back here (saved ids
+    /// violets, pinks), then the six light finishes, then the sixteen
+    /// old-gear tributes. The legacy WVU/classic palettes above stay defined
+    /// but unlisted — restore any of them by adding it back here (saved ids
     /// that aren't listed fall back to Titanium Brushed via `named`).
     static let all: [ThemePalette] = [
         titaniumBrushed, carbon, obsidianIce, brushedSteel, blackout,
@@ -506,7 +626,8 @@ struct ThemePalette: Identifiable, Equatable {
         galleryWhite,
         // Old-gear tributes
         blueStripe, opticalCream, eightOhEight, nineOhNine, twelveHundred,
-        greyMeanie,
+        greyMeanie, drumComputer, threeThousand, tapeEcho, algorithm,
+        oneOhSix, seventyThree, waveBlue, terminal, easel, compactRed,
     ]
 
     static func named(_ id: String?) -> ThemePalette {
