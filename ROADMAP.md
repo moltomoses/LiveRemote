@@ -10,7 +10,11 @@
      upstream lacks vendored endpoints (drum_pads, fire_length, quantize,
      multi-client). Needs: hosted release + in-app install guide + version
      handshake. Also still open: zero unit tests before M2's Step-model
-     migration; zero accessibility labels; "Live Remote" trademark check. -->
+     migration; zero accessibility labels; "Live Remote" trademark check.
+     2026-07-13 session (design handoff, transport 9b + turn-8 themes):
+     locator rail replaces the bridge's arrangement ribbon (tap-to-jump
+     named locators, flag keys, POS hold-menu locator fallback on narrow
+     layouts), ten retro-gear tribute themes -> 42-finish lineup. -->
 
 # LiveRemote Retail Roadmap
 

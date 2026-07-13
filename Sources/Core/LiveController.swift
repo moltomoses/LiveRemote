@@ -82,8 +82,9 @@ final class LiveController {
     var currentBeat = 0
     var sigNumerator = 4
     var sigDenominator = 4
-    /// Arrangement loop region and song extent, in beats — drives the
-    /// transport bridge's arrangement ribbon (iPad-only layout).
+    /// Arrangement loop region and song extent, in beats. The retired
+    /// arrangement ribbon drew these; the listeners still populate them for
+    /// whatever punch/loop UI wants them next.
     var loopStart: Float = 0
     var loopLength: Float = 0
     var songLength: Float = 0
@@ -456,8 +457,8 @@ final class LiveController {
         osc.send("/live/song/set/current_song_time", [.float(0)])
     }
 
-    /// Seek the arrangement playhead (ribbon scrub/tap). Optimistic local
-    /// update so the playhead tracks the finger; the beat listener
+    /// Seek the arrangement playhead (locator-rail jumps). Optimistic local
+    /// update so the rail highlight responds instantly; the beat listener
     /// reconciles once Live reports from the new position.
     func setSongPosition(_ beats: Float) {
         let clamped = max(0, beats)

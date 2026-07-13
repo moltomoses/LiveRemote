@@ -18,6 +18,7 @@
 		5DB319BD2B43449EFF9D2CFF /* LiveRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9EE2247982ECB01EF9511A /* LiveRemoteApp.swift */; };
 		619057D0A3B16F0E25D1BF5B /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 88DF92536531B764A9B9D498 /* PrivacyInfo.xcprivacy */; };
 		6F96044CD9D67A05DD918266 /* HelpSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF78AF4BA94D4782D2A83EF3 /* HelpSystem.swift */; };
+		7969441F8CCE735908FE468E /* LocatorRail.swift in Sources */ = {isa = PBXBuildFile; fileRef = A161D52A7370BB2CA85CE86B /* LocatorRail.swift */; };
 		7C25ECCB610E41195BBFD89B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6C572EF6FEB4D40AAABAF98 /* SettingsView.swift */; };
 		8011AEB33D0D421F4BD17093 /* Hardware.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFC203947DF41AE27A48FA5 /* Hardware.swift */; };
 		922E77AB7ED37858EB99AFFE /* TransportBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F5B6E8CAC3467747196B55 /* TransportBar.swift */; };
@@ -32,7 +33,6 @@
 		F0AC058B915F88EFEF9DAB60 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE3B482FC74DE01E5D203D83 /* ContentView.swift */; };
 		F50EADB9FEE3AC972E5642CB /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E78A5E5505014C105953B744 /* SessionView.swift */; };
 		FB8AF47389645960640FC744 /* ArpControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB225B8EE8B6FC0BDAD0C2A /* ArpControls.swift */; };
-		FF2FE455BFD1516C333DC530 /* ArrangementRibbon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C284C6F0EE847E90CFBEF92 /* ArrangementRibbon.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,11 +41,11 @@
 		13F5B6E8CAC3467747196B55 /* TransportBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportBar.swift; sourceTree = "<group>"; };
 		4799E041BCC07B3D5BB709EB /* SequencerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerView.swift; sourceTree = "<group>"; };
 		48BE89C6315CDA0A117C2554 /* CommandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandsView.swift; sourceTree = "<group>"; };
-		4C284C6F0EE847E90CFBEF92 /* ArrangementRibbon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrangementRibbon.swift; sourceTree = "<group>"; };
 		846F1E37F1E43D4F5BD4C054 /* OSCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCClient.swift; sourceTree = "<group>"; };
 		88DF92536531B764A9B9D498 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		8A42AB393BE5864B13A23CE7 /* MixerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixerView.swift; sourceTree = "<group>"; };
 		8DE64572B89E04526D793737 /* MIDIEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIEngine.swift; sourceTree = "<group>"; };
+		A161D52A7370BB2CA85CE86B /* LocatorRail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocatorRail.swift; sourceTree = "<group>"; };
 		AE3B482FC74DE01E5D203D83 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		BFA728AEE081D2970CE24158 /* LiveController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveController.swift; sourceTree = "<group>"; };
 		C586CCAD6E7B2C5F072EFF24 /* OSCMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCMessage.swift; sourceTree = "<group>"; };
@@ -79,7 +79,6 @@
 			isa = PBXGroup;
 			children = (
 				DAB225B8EE8B6FC0BDAD0C2A /* ArpControls.swift */,
-				4C284C6F0EE847E90CFBEF92 /* ArrangementRibbon.swift */,
 				C5A3C2F3DC3D5A173470950B /* BrowserView.swift */,
 				48BE89C6315CDA0A117C2554 /* CommandsView.swift */,
 				CB3E2FEEB71751BBBDAD74D2 /* ConnectionStatus.swift */,
@@ -87,6 +86,7 @@
 				CAFC203947DF41AE27A48FA5 /* Hardware.swift */,
 				EF78AF4BA94D4782D2A83EF3 /* HelpSystem.swift */,
 				DC5CA7B90C73B091A7E95A24 /* KeysView.swift */,
+				A161D52A7370BB2CA85CE86B /* LocatorRail.swift */,
 				8A42AB393BE5864B13A23CE7 /* MixerView.swift */,
 				E0788CDC22A683AF6503E050 /* PadsView.swift */,
 				4799E041BCC07B3D5BB709EB /* SequencerView.swift */,
@@ -207,7 +207,6 @@
 			files = (
 				FB8AF47389645960640FC744 /* ArpControls.swift in Sources */,
 				4491E356518D1D94DE41E642 /* ArpEngine.swift in Sources */,
-				FF2FE455BFD1516C333DC530 /* ArrangementRibbon.swift in Sources */,
 				224A8CBC77B1F088CBF40A77 /* BrowserView.swift in Sources */,
 				365FBE404D6359CC4C2EA062 /* CommandsView.swift in Sources */,
 				C4C33E8CD9CDBD9687BAF126 /* ConnectionStatus.swift in Sources */,
@@ -218,6 +217,7 @@
 				B44962A507CD74D56F3F22C1 /* KeysView.swift in Sources */,
 				C3F73FE2AA56F583E40EB160 /* LiveController.swift in Sources */,
 				5DB319BD2B43449EFF9D2CFF /* LiveRemoteApp.swift in Sources */,
+				7969441F8CCE735908FE468E /* LocatorRail.swift in Sources */,
 				5C63E6164BE9AE010D64779B /* MIDIEngine.swift in Sources */,
 				B88ED178E2A9F13171CC9DF4 /* MixerView.swift in Sources */,
 				45DE6E980114503B83C23370 /* OSCClient.swift in Sources */,
