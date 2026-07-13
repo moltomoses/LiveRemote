@@ -457,9 +457,10 @@ final class LiveController {
         osc.send("/live/song/set/current_song_time", [.float(0)])
     }
 
-    /// Seek the arrangement playhead (locator-rail jumps). Optimistic local
-    /// update so the rail highlight responds instantly; the beat listener
-    /// reconciles once Live reports from the new position.
+    /// Seek the arrangement playhead. Optimistic local update so the UI
+    /// responds instantly; the beat listener reconciles once Live reports
+    /// from the new position. No UI calls this since the arrangement
+    /// ribbon retired — kept for the next arrangement-seek surface.
     func setSongPosition(_ beats: Float) {
         let clamped = max(0, beats)
         currentBeat = Int(clamped)

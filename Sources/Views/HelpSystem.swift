@@ -67,8 +67,7 @@ struct HelpInfo: Equatable {
     static let punchOut = HelpInfo(title: "Punch Out",
                                    tap: "Recording stops when the playhead leaves the loop region.")
     static let position = HelpInfo(title: "Song Position",
-                                   tap: "The playhead as bar.beat. Tap to return to the start of the song.",
-                                   hold: "Hold: jump to a locator by name, or add/delete one at the playhead.")
+                                   tap: "The playhead as bar.beat. Tap to return to the start of the song.")
     static let cuePrev = HelpInfo(title: "Previous Locator",
                                   tap: "Jumps to the previous locator in the arrangement.")
     static let cueNext = HelpInfo(title: "Next Locator",

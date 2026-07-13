@@ -12,9 +12,11 @@
      handshake. Also still open: zero unit tests before M2's Step-model
      migration; zero accessibility labels; "Live Remote" trademark check.
      2026-07-13 session (design handoff, transport 9b + turn-8 themes):
-     locator rail replaces the bridge's arrangement ribbon (tap-to-jump
-     named locators, flag keys, POS hold-menu locator fallback on narrow
-     layouts), ten retro-gear tribute themes -> 42-finish lineup. -->
+     ten retro-gear tribute themes -> 42-finish lineup. The 9b locator
+     rail was built, then REVERTED same day on Matt's call (landscape row
+     two too crowded); the arrangement ribbon strip stayed deleted, so the
+     bridge is now just the two control rows. Locator access on the bridge
+     = the prev/next keys (hold next for the name list). -->
 
 # LiveRemote Retail Roadmap
 

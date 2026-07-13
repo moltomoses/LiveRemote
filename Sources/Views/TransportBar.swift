@@ -52,12 +52,11 @@ struct TransportBar: View {
     /// keeps every tier's fixed content within its threshold).
     private var tempoWidth: CGFloat { wide ? 282 : tier >= 2 ? 266 : 90 }
 
-    /// The iPad Command Bridge: two 44 pt control rows (row two carries the
-    /// locator rail). Gated on BOTH regular size classes (iPhones never pay
-    /// the height, in any orientation) AND measured width ≥ 760 — a
-    /// half-split 13" iPad keeps regular classes but hasn't the width for
-    /// the bridge's fixed rows, so it falls back to the classic row and its
-    /// tiers.
+    /// The iPad Command Bridge: two 44 pt control rows. Gated on BOTH
+    /// regular size classes (iPhones never pay the height, in any
+    /// orientation) AND measured width ≥ 760 — a half-split 13" iPad keeps
+    /// regular classes but hasn't the width for the bridge's fixed rows,
+    /// so it falls back to the classic row and its tiers.
     private var bridge: Bool {
         hSizeClass == .regular && vSizeClass == .regular && barWidth >= 760
     }
@@ -173,10 +172,10 @@ struct TransportBar: View {
 
     /// The iPad Command Bridge: two control rows with a double-height
     /// master display filling the center gap between them. Row one is
-    /// transport + edit; row two is the arrangement tools — the locator
-    /// rail between its flag keys, then punch — with tap tempo and the
-    /// library trailing. Punch lives on row two so row one stays symmetric
-    /// enough for the module to clear both clusters at iPad-portrait width.
+    /// transport + edit; row two is the arrangement tools (locators, punch)
+    /// with tap tempo and the library. Punch lives on row two so row one
+    /// stays symmetric enough for the module to clear both clusters at
+    /// iPad-portrait width.
     private var bridgeRows: some View {
         ZStack {
             VStack(spacing: 6) {
@@ -190,10 +189,6 @@ struct TransportBar: View {
                 HStack(spacing: 2) {
                     cuePrevButton
                         .helpTap(.cuePrev)
-                    if railWidth >= 56 {
-                        LocatorRail()
-                            .frame(width: railWidth)
-                    }
                     cueNextMenu
                         .helpTap(.cueNext)
                     punchButton("IN", active: live.punchIn) { live.togglePunchIn() }
@@ -211,19 +206,6 @@ struct TransportBar: View {
             }
             if bridgeModuleCentered { bridgeTempoModule }
         }
-    }
-
-    /// The rail is the flexible element on row two; the keycaps around it
-    /// are rigid (two flag keys + IN/OUT = 208 pt with their gaps). It gets
-    /// whatever remains before the centered display's leading edge — the
-    /// same measurement rule as tempoCentered, against whichever module is
-    /// actually showing — so the leading cluster ends before the module at
-    /// every bridge width. Below ~7 characters the strip is chrome without
-    /// information, so it drops out and the flag keys (whose hold menu
-    /// lists the names) carry the feature alone.
-    private var railWidth: CGFloat {
-        let center = bridgeModuleCentered ? bridgeModuleWidth : tempoWidth
-        return barWidth / 2 - center / 2 - 4 - 208
     }
 
     // MARK: - Clusters
@@ -507,29 +489,13 @@ struct TransportBar: View {
 
     // MARK: - Arrangement position & locators
 
-    /// Locator-key glyph: a flag with a small direction triangle (⚑◀ / ⚑▶).
-    /// The old chevron+bar arrows read as a letter K on the keycaps.
-    private func flagGlyph(next: Bool) -> some View {
-        HStack(spacing: 1.5) {
-            if !next {
-                Image(systemName: "arrowtriangle.left.fill")
-                    .font(.system(size: 8, weight: .bold))
-            }
-            Image(systemName: "flag.fill")
-                .font(.system(size: tier >= 2 ? 15 : 13))
-            if next {
-                Image(systemName: "arrowtriangle.right.fill")
-                    .font(.system(size: 8, weight: .bold))
-            }
-        }
-    }
-
     private var cuePrevButton: some View {
         Button {
             Haptics.tick()
             live.prevCue()
         } label: {
-            flagGlyph(next: false)
+            Image(systemName: "arrow.backward.to.line")
+                .font(tier >= 2 ? .title3 : .body)
                 .frame(width: bridge ? 50 : wide ? 44 : 32, height: barHeight)
                 .foregroundStyle(Color.secondary.opacity(live.cuePoints.isEmpty ? 0.4 : 1))
                 .keycap()
@@ -537,11 +503,10 @@ struct TransportBar: View {
         .disabled(live.cuePoints.isEmpty && !HelpSystem.shared.active)
     }
 
-    /// Locator list + add/delete — shared by the next-locator key's hold
-    /// menu and the POS readouts' hold menus (the narrow layouts' only
-    /// locator access: no rail, no flag keys there).
-    private var locatorMenuItems: some View {
-        Group {
+    // Tap jumps to the next locator; hold lists them by name and can drop or
+    // delete one at the playhead.
+    private var cueNextMenu: some View {
+        Menu {
             if !live.cuePoints.isEmpty {
                 Section("Locators") {
                     ForEach(live.cuePoints) { cue in
@@ -554,16 +519,9 @@ struct TransportBar: View {
             Button("Add/Delete Locator Here", systemImage: "flag") {
                 live.toggleCueAtPlayhead()
             }
-        }
-    }
-
-    // Tap jumps to the next locator; hold lists them by name and can drop or
-    // delete one at the playhead.
-    private var cueNextMenu: some View {
-        Menu {
-            locatorMenuItems
         } label: {
-            flagGlyph(next: true)
+            Image(systemName: "arrow.forward.to.line")
+                .font(tier >= 2 ? .title3 : .body)
                 .frame(width: bridge ? 50 : wide ? 44 : 32, height: barHeight)
                 .foregroundStyle(Color.secondary.opacity(live.cuePoints.isEmpty ? 0.4 : 1))
                 .keycap()
@@ -645,9 +603,9 @@ struct TransportBar: View {
 
             HStack(spacing: 8) {
                 if tier >= 2 {
-                    // Tap returns to the start; hold lists the locators.
-                    Menu {
-                        locatorMenuItems
+                    Button {
+                        Haptics.tick()
+                        live.jumpToStart()
                     } label: {
                         VStack(spacing: 1) {
                             LEDText(live.positionDisplay, size: 13, dim: !live.isPlaying)
@@ -655,9 +613,6 @@ struct TransportBar: View {
                             LEDCaption("POS")
                         }
                         .frame(width: 46)
-                    } primaryAction: {
-                        Haptics.tick()
-                        live.jumpToStart()
                     }
                     .helpTap(.position)
                 }
@@ -782,9 +737,9 @@ struct TransportBar: View {
                 .helpTap(.tempo)
 
                 HStack(spacing: 18) {
-                    // Same tap/hold pair as the classic module's POS.
-                    Menu {
-                        locatorMenuItems
+                    Button {
+                        Haptics.tick()
+                        live.jumpToStart()
                     } label: {
                         VStack(spacing: 1) {
                             LEDText(live.positionDisplay, size: 13, dim: !live.isPlaying)
@@ -792,9 +747,6 @@ struct TransportBar: View {
                             LEDCaption("POS")
                         }
                         .frame(width: 52)
-                    } primaryAction: {
-                        Haptics.tick()
-                        live.jumpToStart()
                     }
                     .helpTap(.position)
 
