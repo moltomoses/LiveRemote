@@ -207,6 +207,15 @@ final class LiveController {
         // Locators have no AbletonOSC listener, so poll them with the
         // heartbeat; the handler drops replies that didn't change.
         osc.send("/live/song/get/cue_points")
+        // Neither do drum racks or device chains — poll the pads' active
+        // track so an instrument swapped on the Mac shows up within a
+        // heartbeat instead of on the next tab switch. Both reply handlers
+        // drop no-change values, so the steady state costs nothing visible.
+        let padTrack = liveSelectedTrack >= 0 ? liveSelectedTrack : selectedTrack
+        if padTrack >= 0 {
+            osc.send("/live/track/get/drum_pads", [.int(Int32(padTrack))])
+            osc.send("/live/track/get/devices/name", [.int(Int32(padTrack))])
+        }
         // The warp editor's listeners die if AbletonOSC restarts while the
         // sheet is open (they're not re-subscribed by refreshTracks); this
         // poll keeps it honest, and warpReply's echo gate keeps the poll
@@ -387,10 +396,15 @@ final class LiveController {
         }
         for i in 0..<count {
             let t = Int32(i)
-            osc.send("/live/track/get/name", [.int(t)])
-            osc.send("/live/track/get/color", [.int(t)])
+            // Device chains aren't listenable — fetched here, then polled
+            // for the active track by the heartbeat.
             osc.send("/live/track/get/devices/name", [.int(t)])
-            for prop in ["volume", "panning", "mute", "solo", "arm", "playing_slot_index"] {
+            // name/color ARE listenable, and must be: Live auto-renames a
+            // track when its instrument is replaced, and without the
+            // listener Session kept showing the old instrument's name
+            // until the next full resync.
+            for prop in ["name", "color", "volume", "panning", "mute",
+                         "solo", "arm", "playing_slot_index"] {
                 osc.send("/live/track/get/\(prop)", [.int(t)])
                 osc.send("/live/track/start_listen/\(prop)", [.int(t)])
             }
@@ -1037,11 +1051,31 @@ final class LiveController {
             recordQuantization = args.first?.intValue ?? 0
         case "/live/browser/children":
             handleBrowserChildren(args)
+        case "/live/browser/load":
+            // A load lands on Live's selected track and replaces its
+            // instrument: rack, device chain, and (auto-)name all change.
+            // The name listener pushes on its own; re-query the rest now,
+            // and once more after Live has had time to finish
+            // instantiating a heavy preset.
+            guard args.last?.stringValue == "ok" else { return }
+            let track = liveSelectedTrack >= 0 ? liveSelectedTrack : selectedTrack
+            guard track >= 0 else { return }
+            let requery = { [osc] in
+                osc.send("/live/track/get/drum_pads", [.int(Int32(track))])
+                osc.send("/live/track/get/devices/name", [.int(Int32(track))])
+            }
+            requery()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: requery)
         case "/live/track/get/devices/name":
             guard let t = args.first?.intValue else { return }
             let names = args.dropFirst().map { $0.stringValue }
-            // Every track's first device feeds the pads' instrument label
-            instrumentNames[t] = names.first ?? ""
+            // Every track's first device feeds the pads' instrument label.
+            // Equality-guarded: the heartbeat re-polls this, and writing an
+            // unchanged value would re-render every reader each 3 s.
+            let first = names.first ?? ""
+            if instrumentNames[t] != first {
+                instrumentNames[t] = first
+            }
             // The device panel only follows the app-selected track — and
             // only rebuilds when the chain actually changed, so the periodic
             // resync can't reset a manually chosen device back to slot 0.
@@ -1188,7 +1222,10 @@ final class LiveController {
                 }
                 i += 2
             }
-            drumPadNames[t] = pads
+            // Equality-guarded for the same reason as devices/name above.
+            if drumPadNames[t] != pads {
+                drumPadNames[t] = pads
+            }
         case "/live/clip_slot/get/has_clip":
             guard args.count >= 3,
                   let t = args[0].intValue, let s = args[1].intValue,
