@@ -47,6 +47,13 @@ struct ThemePalette: Identifiable, Equatable {
     /// 12-bit sampler's red segments over cobalt silkscreen). nil = gold.
     var ledInk: Color? = nil
     var ledInkBright: Color? = nil
+    /// Multiplies LED bloom radius and opacity above the `hotLEDs` baseline.
+    /// 2.4 is the house style — displays should read as emitting light, not
+    /// as being tinted, which is what sells them on an OLED in a dark room.
+    /// An explicit value here therefore means "deviates on purpose"; 1 is
+    /// the pre-glow rendering. Ignored entirely when `hotLEDs` is false —
+    /// see `Bloom`.
+    var glow: Double = 2.4
 
     private static func rgb(_ hex: UInt32) -> Color {
         Color(red: Double((hex >> 16) & 0xFF) / 255,
@@ -286,7 +293,10 @@ struct ThemePalette: Identifiable, Equatable {
         panel: rgb(0xC7C2B9), ledWell: rgb(0x16130E), accentBright: rgb(0xFF9F0A),
         texture: .brushed, hotLEDs: true,
         stepOff: rgb(0xBDB8AE), stepOffDeep: rgb(0xB0AB9F),
-        emptySlotFill: rgb(0xC0BBB1))
+        emptySlotFill: rgb(0xC0BBB1),
+        // Warm ink on a warm pale face: the house 2.4 bloom pools into a
+        // yellow-brown patch instead of light. Cool-ink lights don't do this.
+        glow: 1)
 
     /// Light of Console Brass: cream desk metal, brass legends.
     static let ivoryConsole = ThemePalette(
@@ -399,7 +409,10 @@ struct ThemePalette: Identifiable, Equatable {
         hotLEDs: true,
         stepOff: rgb(0xB1AB9C), stepOffDeep: rgb(0xA49E8E),
         emptySlotFill: rgb(0xB5AFA0),
-        ledInk: rgb(0xE5484D), ledInkBright: rgb(0xF2807E))
+        ledInk: rgb(0xE5484D), ledInkBright: rgb(0xF2807E),
+        // Red ink on putty is the worst case for a wide bloom — it reads as
+        // a pink stain on the chassis. Keep the halo tight.
+        glow: 1)
 
     /// After the 1971 semi-modular's first run: blue-gray crinkle housing,
     /// tangerine accents. The family's first mid-tone chassis.
@@ -460,18 +473,6 @@ struct ThemePalette: Identifiable, Equatable {
         stepOff: rgb(0x131110), stepOffDeep: rgb(0x0C0B0A),
         emptySlotFill: rgb(0x100E0D))
 
-    /// After the 1984 polysynth: graphite chassis, coral-red accent,
-    /// cobalt livery band.
-    static let oneOhSix = ThemePalette(
-        id: "One-Oh-Six", gold: rgb(0xFF4F42), blue: rgb(0x1A1B1E),
-        navy: rgb(0x0B0C0E), surface: rgb(0x2E3036), isLight: false,
-        flair: .hardware,
-        panel: rgb(0x131417), ledWell: rgb(0x120606), accentBright: rgb(0xFF8578),
-        hotLEDs: true,
-        stepOff: rgb(0x121316), stepOffDeep: rgb(0x0C0D10),
-        emptySlotFill: rgb(0x101114),
-        stripe: rgb(0x2E5FB8))
-
     /// After the classic British preamp: storm blue-gray steel, red knob
     /// accent, cream engraved legends, brushed grain.
     static let seventyThree = ThemePalette(
@@ -531,6 +532,177 @@ struct ThemePalette: Identifiable, Equatable {
         dimInk: rgb(0xF2E4D6),
         stepOff: rgb(0x3F1116), stepOffDeep: rgb(0x320D11),
         emptySlotFill: rgb(0x3B1015))
+
+    /// After the 1971 semi-modular's first run — the one before Grey
+    /// Meanie: marine-blue crinkle housing, tangerine sliders, cream
+    /// silkscreen. Flat, because crinkle paint has no sheen.
+    static let blueMarvin = ThemePalette(
+        id: "Blue Marvin", gold: rgb(0xFF8A3D), blue: rgb(0x2F4A61),
+        navy: rgb(0x35526B), surface: rgb(0x44647F), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x284156), ledWell: rgb(0x070D12), accentBright: rgb(0xFFB27A),
+        dimInk: rgb(0xE9EFF4),
+        stepOff: rgb(0x243C50), stepOffDeep: rgb(0x1E3446),
+        emptySlotFill: rgb(0x223A4D))
+
+    /// After the 1977 Japanese flagship poly: warm walnut chassis with the
+    /// blue-green tab bank — brown metal, teal displays.
+    static let eighty = ThemePalette(
+        id: "Eighty", gold: rgb(0x2FC2AE), blue: rgb(0x241A12),
+        navy: rgb(0x0F0A07), surface: rgb(0x3C2C1E), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x1A120C), ledWell: rgb(0x04100E), accentBright: rgb(0x7FEBDA),
+        texture: .brushed, hotLEDs: true,
+        dimInk: rgb(0xEEE2CE),
+        stepOff: rgb(0x1B140D), stepOffDeep: rgb(0x110C08),
+        emptySlotFill: rgb(0x181109))
+
+    /// After the 1979 eight-voice: black brushed faceplate, cream
+    /// silkscreen, the royal-blue livery band, red status LEDs — the
+    /// display hue split from the chassis ink via ledInk.
+    static let exAy = ThemePalette(
+        id: "Ex-Ay", gold: rgb(0xF2EADA), blue: rgb(0x151413),
+        navy: rgb(0x070706), surface: rgb(0x2A2825), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x111010), ledWell: rgb(0x100505), accentBright: rgb(0xFFFFF2),
+        texture: .brushed, hotLEDs: true,
+        dimInk: rgb(0xF2EADA),
+        stepOff: rgb(0x121110), stepOffDeep: rgb(0x0B0A0A),
+        emptySlotFill: rgb(0x100F0E),
+        stripe: rgb(0x2A4EA8),
+        ledInk: rgb(0xE8483A), ledInkBright: rgb(0xFF8478))
+
+    /// After the 1988 sampling drum machine — the Three-Thousand's
+    /// forebear: ivory molded chassis, slate-blue panel graphics, and the
+    /// yellow-green electroluminescent LCD backlight.
+    static let sixty = ThemePalette(
+        id: "Sixty", gold: rgb(0x3E5A7A), blue: rgb(0xE0D9C8),
+        navy: rgb(0xE8E2D3), surface: rgb(0xF6F1E5), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xD6CEBB), ledWell: rgb(0x0C1006), accentBright: rgb(0x6E8CB0),
+        hotLEDs: true,
+        stepOff: rgb(0xCEC5B1), stepOffDeep: rgb(0xC1B8A3),
+        emptySlotFill: rgb(0xD2C9B6),
+        ledInk: rgb(0xB8D63C), ledInkBright: rgb(0xDCF07E))
+
+    // MARK: Cool-instrument finishes
+    //
+    // The Rack Cobalt / Obsidian Ice / Studio Slate line: neutral or
+    // blue-tinted chassis, cool blue-to-cyan displays, no warm dimInk. Each
+    // dark finish has a light counterpart that keeps the near-black LED
+    // wells, so the display system ports across the pair unchanged. All ten
+    // run glow above 1 — this family is meant to look lit.
+
+    /// Deep blue-black steel with saturated azure displays — Rack Cobalt
+    /// with the chassis pushed blue and the grain turned on.
+    static let sapphire = ThemePalette(
+        id: "Sapphire", gold: rgb(0x2E90FF), blue: rgb(0x121A26),
+        navy: rgb(0x060A12), surface: rgb(0x223247), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x0D1420), ledWell: rgb(0x03070F), accentBright: rgb(0x8CC4FF),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0x0F1620), stepOffDeep: rgb(0x090E16),
+        emptySlotFill: rgb(0x0D131C))
+
+    /// Polished charcoal under near-white ice displays — the coldest of the
+    /// family, where the readouts go almost to white.
+    static let glacier = ThemePalette(
+        id: "Glacier", gold: rgb(0xA8E0FF), blue: rgb(0x14171A),
+        navy: rgb(0x08090B), surface: rgb(0x282C31), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x101316), ledWell: rgb(0x040A10), accentBright: rgb(0xE0F4FF),
+        hotLEDs: true,
+        stepOff: rgb(0x111417), stepOffDeep: rgb(0x0A0C0F),
+        emptySlotFill: rgb(0x0F1215),
+        glow: 2.1)
+
+    /// Near-black with periwinkle-indigo readouts — the bridge between the
+    /// cobalt rack and the violet boutique synth.
+    static let indigo = ThemePalette(
+        id: "Indigo", gold: rgb(0x7B7CFF), blue: rgb(0x14141C),
+        navy: rgb(0x08080E), surface: rgb(0x272736), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x101018), ledWell: rgb(0x06060E), accentBright: rgb(0xB0B0FF),
+        hotLEDs: true,
+        stepOff: rgb(0x111119), stepOffDeep: rgb(0x0A0A10),
+        emptySlotFill: rgb(0x0F0F16),
+        glow: 1.9)
+
+    /// Deep slate-blue desk with aqua channel displays — Studio Slate taken
+    /// colder and wetter.
+    static let harbor = ThemePalette(
+        id: "Harbor", gold: rgb(0x3FD0E8), blue: rgb(0x141E24),
+        navy: rgb(0x080E12), surface: rgb(0x25373F), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x0E1519), ledWell: rgb(0x030C10), accentBright: rgb(0x96EAF7),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0x101A1E), stepOffDeep: rgb(0x0A1114),
+        emptySlotFill: rgb(0x0E171B),
+        glow: 2.0)
+
+    /// True black under electric cyan — the loudest display in the set, and
+    /// the reference for what the glow token can do.
+    static let voltage = ThemePalette(
+        id: "Voltage", gold: rgb(0x2BE9FF), blue: rgb(0x0E1113),
+        navy: rgb(0x030405), surface: rgb(0x22282B), isLight: false,
+        flair: .hardware,
+        panel: rgb(0x0A0D0F), ledWell: rgb(0x02090C), accentBright: rgb(0x9BF6FF),
+        hotLEDs: true,
+        stepOff: rgb(0x0C0F11), stepOffDeep: rgb(0x06080A),
+        emptySlotFill: rgb(0x0A0D0F))
+
+    /// Light of Sapphire: cool porcelain face, deep azure engraving.
+    static let porcelainBlue = ThemePalette(
+        id: "Porcelain Blue", gold: rgb(0x0A63C4), blue: rgb(0xCFD8E4),
+        navy: rgb(0xD9E1EA), surface: rgb(0xF1F5F9), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xC5CFDD), ledWell: rgb(0x03070F), accentBright: rgb(0x2E90FF),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0xBCC7D6), stepOffDeep: rgb(0xAFBBCB),
+        emptySlotFill: rgb(0xC1CBD9))
+
+    /// Light of Glacier: bleached cool white, deep ice engraving.
+    static let glacierWhite = ThemePalette(
+        id: "Glacier White", gold: rgb(0x1E7FA8), blue: rgb(0xDCE4E8),
+        navy: rgb(0xE6ECEF), surface: rgb(0xF7FAFB), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xD1DADF), ledWell: rgb(0x040A10), accentBright: rgb(0x64C8F0),
+        hotLEDs: true,
+        stepOff: rgb(0xC8D2D8), stepOffDeep: rgb(0xBBC6CD),
+        emptySlotFill: rgb(0xCDD7DC),
+        glow: 2.1)
+
+    /// Light of Indigo: chalk-lavender face, ink-indigo engraving.
+    static let chalkIndigo = ThemePalette(
+        id: "Chalk Indigo", gold: rgb(0x3A3AC4), blue: rgb(0xD6D6E4),
+        navy: rgb(0xE0E0EC), surface: rgb(0xF3F3F9), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xCACADB), ledWell: rgb(0x06060E), accentBright: rgb(0x7B7CFF),
+        hotLEDs: true,
+        stepOff: rgb(0xC2C2D4), stepOffDeep: rgb(0xB5B5C9),
+        emptySlotFill: rgb(0xC7C7D8),
+        glow: 1.9)
+
+    /// Light of Harbor: sea-mist gray face, deep aqua engraving.
+    static let harborMist = ThemePalette(
+        id: "Harbor Mist", gold: rgb(0x0E7A94), blue: rgb(0xD0DBDF),
+        navy: rgb(0xDAE4E8), surface: rgb(0xF0F5F7), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xC6D2D7), ledWell: rgb(0x030C10), accentBright: rgb(0x3FD0E8),
+        texture: .brushed, hotLEDs: true,
+        stepOff: rgb(0xBDCAD0), stepOffDeep: rgb(0xB0BEC5),
+        emptySlotFill: rgb(0xC2CFD4),
+        glow: 2.0)
+
+    /// Light of Voltage: arc-white face, teal-cyan engraving.
+    static let arcWhite = ThemePalette(
+        id: "Arc White", gold: rgb(0x00808F), blue: rgb(0xDCE6E8),
+        navy: rgb(0xE8F0F2), surface: rgb(0xF9FCFD), isLight: true,
+        flair: .hardware,
+        panel: rgb(0xD0DCDF), ledWell: rgb(0x02090C), accentBright: rgb(0x2BE9FF),
+        hotLEDs: true,
+        stepOff: rgb(0xC7D4D7), stepOffDeep: rgb(0xBAC8CC),
+        emptySlotFill: rgb(0xCCD8DB))
 
     /// Deep violet with hot pink accent.
     static let synthwave = ThemePalette(
@@ -610,24 +782,29 @@ struct ThemePalette: Identifiable, Equatable {
         id: "Starlight", gold: rgb(0x8E7440), blue: rgb(0xEAE4D8),
         navy: rgb(0xF7F4EE), surface: rgb(0xFFFFFF), isLight: true, flair: .swirl)
 
-    /// The shipping list: forty-two hardware-family finishes — the twenty
-    /// dark metals ordered by hue (neutrals, warm metals, greens, blues,
-    /// violets, pinks), then the six light finishes, then the sixteen
-    /// old-gear tributes. The legacy WVU/classic palettes above stay defined
+    /// The shipping list: thirty finishes, curated down from fifty-five so
+    /// the picker stays scannable — twelve dark metals ordered by hue, two
+    /// light metals, twelve old-gear tributes, and the four cool-instrument
+    /// finishes. Everything cut stays defined below and can be restored by
+    /// adding its name back here; the cuts were near-duplicates of a
+    /// stronger sibling, not failures. Six of the thirty are light finishes,
+    /// which suits a mostly-dark-room instrument.
+    ///
+    /// The legacy WVU/classic palettes stay defined
     /// but unlisted — restore any of them by adding it back here (saved ids
     /// that aren't listed fall back to Titanium Brushed via `named`).
     static let all: [ThemePalette] = [
-        titaniumBrushed, carbon, obsidianIce, brushedSteel, blackout,
-        redline, modularYellow, copperline, fieldOlive, consoleBrass,
-        walnutIvory, oxblood, vintageVU, acidBox, tidal,
-        studioSlate, rackCobalt, ultraviolet, synthwaveSteel, roseAluminum,
+        titaniumBrushed, obsidianIce, brushedSteel, modularYellow,
+        consoleBrass, vintageVU, acidBox, tidal, studioSlate, rackCobalt,
+        ultraviolet, synthwaveSteel,
         // Light finishes
-        aluminum, ivoryConsole, arcticSteel, roseQuartz, seafoamDesk,
-        galleryWhite,
+        aluminum, arcticSteel,
         // Old-gear tributes
-        blueStripe, opticalCream, eightOhEight, nineOhNine, twelveHundred,
-        greyMeanie, drumComputer, threeThousand, tapeEcho, algorithm,
-        oneOhSix, seventyThree, waveBlue, terminal, easel, compactRed,
+        blueStripe, eightOhEight, twelveHundred, threeThousand, tapeEcho,
+        seventyThree, waveBlue, terminal, compactRed, blueMarvin,
+        eighty, exAy,
+        // Cool-instrument finishes
+        sapphire, voltage, porcelainBlue, arcWhite,
     ]
 
     static func named(_ id: String?) -> ThemePalette {
@@ -646,6 +823,27 @@ final class ThemeStore {
     private init() {
         current = ThemePalette.named(UserDefaults.standard.string(forKey: "appTheme"))
     }
+}
+
+/// Scales every LED bloom by the current palette's `glow` multiplier.
+///
+/// Each call site keeps its own hand-tuned base values — the relationship
+/// between the wells, the readouts and the faders is deliberate — and this
+/// only stretches them together. Opacity clamps at 1 so a hot palette
+/// saturates rather than overflowing; radius is free to grow, which is what
+/// actually reads as "glowier" once opacity has topped out.
+enum Bloom {
+    /// Palettes that opted out of `hotLEDs` are never scaled. Their well
+    /// halos are hardcoded to `.clear` at radius 0, so a multiplier could
+    /// only brighten their borders and faders — leaving trim that glows
+    /// around displays that can't. Quiet finishes stay quiet by
+    /// construction, whatever `glow` says.
+    static var scale: Double {
+        let palette = ThemeStore.shared.current
+        return palette.hotLEDs ? palette.glow : 1
+    }
+    static func opacity(_ base: Double) -> Double { min(1, base * scale) }
+    static func radius(_ base: Double) -> CGFloat { CGFloat(base * scale) }
 }
 
 // The whole app refers to these names; they read through the observable

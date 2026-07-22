@@ -358,7 +358,12 @@ struct SequencerView: View {
                             let lane = half * 16 + row * 4 + (i % 4)
                             let note = min(baseNote + lane, 127)
                             SeqPadButton(lane: lane, note: note,
-                                         sampleName: padNames[note], side: side,
+                                         sampleName: padNames[note],
+                                         icon: PadIconStore.shared.resolve(
+                                             note: note, sampleName: padNames[note],
+                                             instrumentName: padNames.isEmpty ? live.activeInstrumentName : nil,
+                                             hasDrumRack: !padNames.isEmpty),
+                                         side: side,
                                          velocity: UInt8(max(1, min(velocities[note] ?? Int(velocity), 127))))
                         }
                     }
@@ -568,7 +573,7 @@ private struct StepCell: View {
                                   lineWidth: isPlayhead ? 2 : 1)
             )
             .frame(width: side, height: side)
-            .shadow(color: Color.wvuGold.opacity(isOn ? 0.45 : 0), radius: isOn ? 7 : 0)
+            .shadow(color: Color.wvuGold.opacity(isOn ? Bloom.opacity(0.45) : 0), radius: isOn ? Bloom.radius(7) : 0)
     }
 }
 
@@ -578,14 +583,20 @@ private struct SeqPadButton: View {
     let lane: Int
     let note: Int
     let sampleName: String?
+    /// Drum-type badge (KK, SN…) resolved by the parent; nil = no badge.
+    var icon: DrumClass?
     let side: CGFloat
     let velocity: UInt8
     @State private var pressed = false
     @State private var noteOnTime: Date?
+    /// Pending minimum-gate off; a re-press cancels it (see PadButton).
+    @State private var pendingOff: DispatchWorkItem?
 
     private var isSelected: Bool { seq.selectedLane == lane }
 
     private func fire() {
+        pendingOff?.cancel()
+        pendingOff = nil
         seq.selectedLane = lane
         Haptics.pad(intensity: CGFloat(velocity) / 127)
         midi.noteOn(UInt8(note), velocity: velocity)
@@ -597,9 +608,9 @@ private struct SeqPadButton: View {
         noteOnTime = nil
         let n = UInt8(note)
         if elapsed < 0.08 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
-                midi.noteOff(n)
-            }
+            let off = DispatchWorkItem { [midi] in midi.noteOff(n) }
+            pendingOff = off
+            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed), execute: off)
         } else {
             midi.noteOff(n)
         }
@@ -616,14 +627,38 @@ private struct SeqPadButton: View {
                                      : isSelected ? Color.wvuGold
                                      : Color.primary.opacity(0.6))
                     .padding(5)
+                    // Keep clear of the badge chip in the opposite corner
+                    .padding(.trailing, icon != nil ? 19 : 0)
             }
             .overlay(alignment: .topTrailing) {
                 if seq.laneHasSteps(lane) {
                     Circle()
                         .fill(Color.wvuGold)
                         .frame(width: 7, height: 7)
-                        .shadow(color: Color.wvuGold.opacity(0.9), radius: 3)
+                        .shadow(color: Color.wvuGold.opacity(Bloom.opacity(0.9)), radius: Bloom.radius(3))
                         .padding(5)
+                }
+            }
+            // Drum-type badge, sized down for the lane pads.
+            .overlay(alignment: .bottomTrailing) {
+                if let icon {
+                    Text(icon.badge)
+                        .font(.system(size: 8, weight: .heavy, design: .monospaced))
+                        .tracking(0.4)
+                        .foregroundStyle(pressed ? .black.opacity(0.75)
+                                                 : Color.wvuLEDInk.opacity(0.9))
+                        .padding(.horizontal, 3)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(pressed ? Color.white.opacity(0.3) : Color.wvuLED)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 3)
+                                .strokeBorder(Color.wvuLEDInk.opacity(
+                                    pressed ? 0 : Bloom.opacity(0.3)), lineWidth: 1)
+                        )
+                        .padding(4)
                 }
             }
             .frame(width: side, height: side)
@@ -680,11 +715,15 @@ private struct SeqChordPadButton: View {
     let velocity: UInt8
     @State private var pressed = false
     @State private var noteOnTime: Date?
+    /// Pending minimum-gate offs; a re-press cancels them (see PadButton).
+    @State private var pendingOff: DispatchWorkItem?
 
     private var lane: Int { SequencerEngine.chordLaneBase + slot }
     private var isSelected: Bool { seq.selectedLane == lane }
 
     private func fire() {
+        pendingOff?.cancel()
+        pendingOff = nil
         seq.selectedLane = lane
         guard let chord else { return }
         Haptics.pad(intensity: CGFloat(velocity) / 127)
@@ -700,9 +739,11 @@ private struct SeqChordPadButton: View {
         noteOnTime = nil
         let notes = chord.notes.map { UInt8(min($0, 127)) }
         if elapsed < 0.08 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
+            let off = DispatchWorkItem { [midi] in
                 for n in notes { midi.noteOff(n) }
             }
+            pendingOff = off
+            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed), execute: off)
         } else {
             for n in notes { midi.noteOff(n) }
         }
@@ -726,7 +767,7 @@ private struct SeqChordPadButton: View {
                     Circle()
                         .fill(Color.wvuGold)
                         .frame(width: 7, height: 7)
-                        .shadow(color: Color.wvuGold.opacity(0.9), radius: 3)
+                        .shadow(color: Color.wvuGold.opacity(Bloom.opacity(0.9)), radius: Bloom.radius(3))
                         .padding(5)
                 }
             }

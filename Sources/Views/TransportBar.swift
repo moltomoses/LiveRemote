@@ -146,6 +146,13 @@ struct TransportBar: View {
         .sheet(isPresented: $showSetup) {
             SettingsView()
                 .presentationDragIndicator(.visible)
+                // A sheet is its own presentation, so ContentView's
+                // preferredColorScheme only reaches the window — an
+                // already-open sheet never learns the scheme flipped and
+                // its Form keeps the system row colors it was opened with.
+                // Own the scheme here so picking a palette inside the sheet
+                // repaints the sheet.
+                .preferredColorScheme(ThemeStore.shared.current.isLight ? .light : .dark)
         }
         .sheet(isPresented: $showBrowser) {
             BrowserView()

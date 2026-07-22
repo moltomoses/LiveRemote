@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2235556FEA16AB365F75F286 /* PadIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D02C22BA70E9D5EA641597 /* PadIcons.swift */; };
 		224A8CBC77B1F088CBF40A77 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5A3C2F3DC3D5A173470950B /* BrowserView.swift */; };
 		2D0237F03E8E465BC546C35C /* PadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0788CDC22A683AF6503E050 /* PadsView.swift */; };
 		34DE91F14BB4CF01706D1F0B /* OSCMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C586CCAD6E7B2C5F072EFF24 /* OSCMessage.swift */; };
@@ -45,6 +46,7 @@
 		8A42AB393BE5864B13A23CE7 /* MixerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixerView.swift; sourceTree = "<group>"; };
 		8DE64572B89E04526D793737 /* MIDIEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIEngine.swift; sourceTree = "<group>"; };
 		AE3B482FC74DE01E5D203D83 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		B7D02C22BA70E9D5EA641597 /* PadIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadIcons.swift; sourceTree = "<group>"; };
 		BFA728AEE081D2970CE24158 /* LiveController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveController.swift; sourceTree = "<group>"; };
 		C586CCAD6E7B2C5F072EFF24 /* OSCMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCMessage.swift; sourceTree = "<group>"; };
 		C5A3C2F3DC3D5A173470950B /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
@@ -125,6 +127,7 @@
 				8DE64572B89E04526D793737 /* MIDIEngine.swift */,
 				846F1E37F1E43D4F5BD4C054 /* OSCClient.swift */,
 				C586CCAD6E7B2C5F072EFF24 /* OSCMessage.swift */,
+				B7D02C22BA70E9D5EA641597 /* PadIcons.swift */,
 				C9E218E29371780A178FD67E /* SequencerEngine.swift */,
 			);
 			path = Core;
@@ -218,6 +221,7 @@
 				B88ED178E2A9F13171CC9DF4 /* MixerView.swift in Sources */,
 				45DE6E980114503B83C23370 /* OSCClient.swift in Sources */,
 				34DE91F14BB4CF01706D1F0B /* OSCMessage.swift in Sources */,
+				2235556FEA16AB365F75F286 /* PadIcons.swift in Sources */,
 				2D0237F03E8E465BC546C35C /* PadsView.swift in Sources */,
 				D19B98EFCDB9687948F934EE /* SequencerEngine.swift in Sources */,
 				AF52EDE15971768C38432FD8 /* SequencerView.swift in Sources */,

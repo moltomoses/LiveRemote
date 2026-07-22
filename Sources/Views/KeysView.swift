@@ -389,6 +389,10 @@ private struct PianoKeyboard: View {
     /// same route, even if the toggle flipped mid-hold (re-reading it at
     /// lift orphaned a direct note-on into a stuck note).
     @State private var arpRouted: Set<Int> = []
+    /// Pending minimum-gate noteOffs by note; a re-press (including a fast
+    /// trill re-crossing a key edge) must cancel its note's pending off or
+    /// the delayed off silences the new press ~80 ms in.
+    @State private var pendingOffs: [Int: DispatchWorkItem] = [:]
 
     var body: some View {
         GeometryReader { geo in
@@ -441,6 +445,7 @@ private struct PianoKeyboard: View {
     }
 
     private func down(_ note: Int) {
+        pendingOffs.removeValue(forKey: note)?.cancel()
         pressedNotes.insert(note)
         noteOnTimes[note] = Date()
         onStrike(note)
@@ -464,9 +469,9 @@ private struct PianoKeyboard: View {
         if arpRouted.remove(note) != nil {
             arp.noteOff(n)
         } else if elapsed < 0.08 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
-                midi.noteOff(n)
-            }
+            let off = DispatchWorkItem { [midi] in midi.noteOff(n) }
+            pendingOffs[note] = off
+            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed), execute: off)
         } else {
             midi.noteOff(n)
         }
@@ -479,23 +484,30 @@ private struct PianoKeyboard: View {
 struct PressOverlay: UIViewRepresentable {
     let onDown: () -> Void
     let onUp: () -> Void
+    /// Optional: the first touch's position normalized to the surface
+    /// (0,0 top-left … 1,1 bottom-right), delivered just BEFORE `onDown`
+    /// so the receiver can use it in the down handler (strike velocity).
+    var onDownAt: ((CGPoint) -> Void)? = nil
 
     func makeUIView(context: Context) -> PressTouchView {
         let view = PressTouchView()
         view.onDown = onDown
         view.onUp = onUp
+        view.onDownAt = onDownAt
         return view
     }
 
     func updateUIView(_ view: PressTouchView, context: Context) {
         view.onDown = onDown
         view.onUp = onUp
+        view.onDownAt = onDownAt
     }
 }
 
 final class PressTouchView: UIView {
     var onDown: (() -> Void)?
     var onUp: (() -> Void)?
+    var onDownAt: ((CGPoint) -> Void)?
     private var activeTouches = 0
 
     override init(frame: CGRect) {
@@ -506,7 +518,15 @@ final class PressTouchView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if activeTouches == 0 { onDown?() }
+        if activeTouches == 0 {
+            if let onDownAt, let touch = touches.first,
+               bounds.width > 0, bounds.height > 0 {
+                let p = touch.location(in: self)
+                onDownAt(CGPoint(x: min(max(p.x / bounds.width, 0), 1),
+                                 y: min(max(p.y / bounds.height, 0), 1)))
+            }
+            onDown?()
+        }
         activeTouches += touches.count
     }
 
@@ -649,6 +669,8 @@ private struct ChordPad: View {
     /// Whether this press was routed to the arp — the release must take the
     /// same route even if the toggle flipped mid-hold.
     @State private var routedToArp = false
+    /// Pending minimum-gate offs; a re-press cancels them (see PianoKeyboard).
+    @State private var pendingOff: DispatchWorkItem?
 
     /// Keycap material normally; the existing gold press fill while held.
     @ViewBuilder private var keycap: some View {
@@ -750,6 +772,8 @@ private struct ChordPad: View {
 
     private func fire() {
         guard let chord else { return }
+        pendingOff?.cancel()
+        pendingOff = nil
         Haptics.pad(intensity: CGFloat(velocity) / 127)
         routedToArp = arp.keysArpOn
         if routedToArp {
@@ -773,9 +797,11 @@ private struct ChordPad: View {
         if routedToArp {
             for n in notes { arp.noteOff(n) }
         } else if elapsed < 0.08 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
+            let off = DispatchWorkItem { [midi] in
                 for n in notes { midi.noteOff(n) }
             }
+            pendingOff = off
+            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed), execute: off)
         } else {
             for n in notes { midi.noteOff(n) }
         }

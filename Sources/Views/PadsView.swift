@@ -7,6 +7,9 @@ struct PadsView: View {
     @Environment(\.verticalSizeClass) private var vSizeClass
     @AppStorage("padBank") private var bank = 0      // each bank = 16 notes, bank 0 starts at C1 (36)
     @AppStorage("padVelocity") private var velocity = 100.0
+    /// Logic Remote-style strike velocity: touch height on the pad plays
+    /// under the pad's stored velocity ceiling. Off = every hit at ceiling.
+    @AppStorage("padTouchVelocity") private var touchVelocity = true
     @AppStorage("padsChordMode") private var chordMode = false   // pads play custom chords instead of drums
     @AppStorage("padsPadCount") private var padCount = 16        // pads shown: 16 or 32
     @State private var velocities: [Int: Int] = PadVelocities.load()
@@ -89,6 +92,13 @@ struct PadsView: View {
         LEDText("\(Int(chordMode ? velocity : editVelocity.wrappedValue))", size: 13, weight: .bold)
             .frame(width: 44, height: 32)
             .background(LEDWell(corner: 6))
+        if !chordMode {
+            let pads = live.activeDrumPads
+            PadIconMenu(note: editNote,
+                        sampleName: pads[editNote],
+                        instrumentName: pads.isEmpty ? live.activeInstrumentName : nil,
+                        hasDrumRack: !pads.isEmpty)
+        }
     }
 
     /// One row when there's width (landscape / iPad); two stacked rows on a
@@ -103,6 +113,23 @@ struct PadsView: View {
                     HStack(spacing: 8) {
                         ArpControlCluster(label: "Repeat", style: .repeatAll)
                         Spacer()
+                        // Landscape has the width to share this row; a
+                        // fourth row there would crush the grid instead.
+                        if !chordMode && vSizeClass == .compact {
+                            MicroLabel("Strike")
+                            HardwareToggle(selection: $touchVelocity,
+                                           options: [(false, "Fixed"), (true, "Touch")])
+                        }
+                    }
+                    // Portrait: own row — sharing the Repeat row squeezed
+                    // its OFF/ON toggle to ellipsis on a 440pt width.
+                    if !chordMode && vSizeClass != .compact {
+                        HStack(spacing: 8) {
+                            MicroLabel("Strike")
+                            HardwareToggle(selection: $touchVelocity,
+                                           options: [(false, "Fixed"), (true, "Touch")])
+                            Spacer()
+                        }
                     }
                 }
             } else {
@@ -110,17 +137,20 @@ struct PadsView: View {
                     bankControls
                     Spacer()
                     ArpControlCluster(label: "Repeat", style: .repeatAll)
+                    // Regular-width landscape (Plus/Max): the rail isn't
+                    // mounted, so this row is the only home for Strike.
+                    // Toggle without its MicroLabel — the row is near its
+                    // width budget and Fixed/Touch is self-describing.
+                    if !chordMode {
+                        HardwareToggle(selection: $touchVelocity,
+                                       options: [(false, "Fixed"), (true, "Touch")])
+                    }
                     Spacer()
                     velocityEditor
                 }
             }
         }
         .padding(.horizontal)
-        .onChange(of: bank) { _, _ in editNote = baseNote }
-        .onChange(of: padCount) { _, _ in
-            // Keep the top pad within MIDI range when expanding to 32
-            if baseNote + (padCount == 32 ? 31 : 15) > 127 { padCount = 16 }
-        }
     }
 
     var body: some View {
@@ -208,10 +238,17 @@ struct PadsView: View {
                     .frame(minHeight: 160, maxHeight: expanding ? .infinity : 280)
                 if !chordMode {
                     // The pad the fader edits — follows the last hit
-                    Text(live.activeDrumPads[editNote] ?? NoteNames.name(editNote))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.primary.opacity(0.7))
-                        .lineLimit(1)
+                    let pads = live.activeDrumPads
+                    HStack(spacing: 6) {
+                        Text(pads[editNote] ?? NoteNames.name(editNote))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.primary.opacity(0.7))
+                            .lineLimit(1)
+                        PadIconMenu(note: editNote,
+                                    sampleName: pads[editNote],
+                                    instrumentName: pads.isEmpty ? live.activeInstrumentName : nil,
+                                    hasDrumRack: !pads.isEmpty)
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
@@ -245,6 +282,10 @@ struct PadsView: View {
                 MicroLabel("Pads")
                 HardwareToggle(selection: $padCount,
                                options: [(16, "16"), (32, "32")])
+
+                MicroLabel("Strike")
+                HardwareToggle(selection: $touchVelocity,
+                               options: [(false, "Fixed"), (true, "Touch")])
             }
 
             MicroLabel("Mode")
@@ -288,6 +329,10 @@ struct PadsView: View {
                             let note = min(baseNote + half * 16 + row * 4 + (i % 4), 127)
                             PadButton(note: note, sampleName: padNames[note],
                                       instrumentName: padNames.isEmpty ? live.activeInstrumentName : nil,
+                                      icon: PadIconStore.shared.resolve(
+                                          note: note, sampleName: padNames[note],
+                                          instrumentName: padNames.isEmpty ? live.activeInstrumentName : nil,
+                                          hasDrumRack: !padNames.isEmpty),
                                       velocity: UInt8(max(1, min(velocities[note] ?? Int(velocity), 127))),
                                       isEditTarget: editNote == note,
                                       size: side) {
@@ -312,6 +357,8 @@ private struct PadButton: View {
     /// Shown instead of a sample name on non-drum tracks — the instrument
     /// the pads are playing; the note label identifies the pad.
     var instrumentName: String?
+    /// Drum-type badge (KK, SN…) resolved by the parent; nil = no badge.
+    var icon: DrumClass?
     let velocity: UInt8
     let isEditTarget: Bool
     let size: CGFloat
@@ -321,15 +368,36 @@ private struct PadButton: View {
     /// Whether this press was routed to note repeat — the release must take
     /// the same route even if the toggle flipped mid-hold.
     @State private var routedToArp = false
+    /// The minimum-gate noteOff scheduled by the last short tap. A re-press
+    /// must cancel it, or the delayed off lands ~80 ms into the NEW press
+    /// and chokes it — the fast ghost-then-accent gesture strike velocity
+    /// invites is exactly the timing that hits this.
+    @State private var pendingOff: DispatchWorkItem?
+    /// Normalized vertical strike position of the current press (0 = top).
+    @State private var strikeY: CGFloat = 0
+    @AppStorage("padTouchVelocity") private var touchVelocity = true
+
+    /// Strike velocity: the pad's stored velocity is the CEILING (the kit's
+    /// balance stays intact); vertical touch position plays beneath it —
+    /// full strength at the top edge tapering to 30% at the bottom, so
+    /// ghost notes live near the pad's lower lip like on Logic Remote.
+    private var struckVelocity: UInt8 {
+        guard touchVelocity else { return velocity }
+        let factor = 0.3 + 0.7 * (1 - Double(strikeY))
+        return UInt8(max(1, min(127, Int(Double(velocity) * factor + 0.5))))
+    }
 
     private func fire() {
+        pendingOff?.cancel()
+        pendingOff = nil
+        let v = struckVelocity
         onPlay()
-        Haptics.pad(intensity: CGFloat(velocity) / 127)
+        Haptics.pad(intensity: CGFloat(v) / 127)
         routedToArp = arp.padRepeatOn
         if routedToArp {
-            arp.noteOn(UInt8(note), velocity: velocity, style: .repeatAll)
+            arp.noteOn(UInt8(note), velocity: v, style: .repeatAll)
         } else {
-            midi.noteOn(UInt8(note), velocity: velocity)
+            midi.noteOn(UInt8(note), velocity: v)
         }
         noteOnTime = Date()
     }
@@ -344,9 +412,9 @@ private struct PadButton: View {
         if routedToArp {
             arp.noteOff(n)
         } else if elapsed < 0.08 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
-                midi.noteOff(n)
-            }
+            let off = DispatchWorkItem { [midi] in midi.noteOff(n) }
+            pendingOff = off
+            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed), execute: off)
         } else {
             midi.noteOff(n)
         }
@@ -356,10 +424,12 @@ private struct PadButton: View {
         MPCPadSurface(pressed: pressed, selected: isEditTarget, corner: 10)
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 2) {
+                    // One line on tiny pads (32-pad iPhone grid, ~37pt):
+                    // two lines plus the note row overflow the pad face.
                     if let sampleName {
                         Text(sampleName)
                             .font(.system(size: 12, weight: .semibold))
-                            .lineLimit(2)
+                            .lineLimit(size < 56 ? 1 : 2)
                             .multilineTextAlignment(.leading)
                             // .primary, not white: light palettes have pure
                             // white pad surfaces
@@ -369,7 +439,7 @@ private struct PadButton: View {
                         // quieter than a sample name so the notes lead
                         Text(instrumentName)
                             .font(.system(size: 12, weight: .semibold))
-                            .lineLimit(2)
+                            .lineLimit(size < 56 ? 1 : 2)
                             .multilineTextAlignment(.leading)
                             .foregroundStyle(pressed ? .black : .primary.opacity(0.55))
                     }
@@ -386,6 +456,30 @@ private struct PadButton: View {
                     .foregroundStyle(pressed ? .black : Color.wvuGold.opacity(0.55))
                     .padding(6)
             }
+            // Drum-type badge: a tiny LED well in the free corner, styled
+            // like a silkscreen legend so it reads as part of the machine.
+            // Dropped on tiny pads, where it would paint over the note label.
+            .overlay(alignment: .bottomTrailing) {
+                if let icon, size >= 56 {
+                    Text(icon.badge)
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .tracking(0.5)
+                        .foregroundStyle(pressed ? .black.opacity(0.75)
+                                                 : Color.wvuLEDInk.opacity(0.9))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(pressed ? Color.white.opacity(0.3) : Color.wvuLED)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .strokeBorder(Color.wvuLEDInk.opacity(
+                                    pressed ? 0 : Bloom.opacity(0.3)), lineWidth: 1)
+                        )
+                        .padding(6)
+                }
+            }
             // Velocity meter: inset LED strip across the pad top — the
             // thing hardware can't draw per-pad.
             .overlay(alignment: .top) {
@@ -396,7 +490,7 @@ private struct PadButton: View {
                         .fill(LinearGradient(colors: [.wvuGold, .wvuGoldBright],
                                              startPoint: .leading, endPoint: .trailing))
                         .frame(width: max(3, (size - 51) * CGFloat(velocity) / 127))
-                        .shadow(color: Color.wvuGold.opacity(0.6), radius: 2.5)
+                        .shadow(color: Color.wvuGold.opacity(Bloom.opacity(0.6)), radius: Bloom.radius(2.5))
                 }
                 .frame(height: 3)
                 .padding(.leading, 11)
@@ -416,9 +510,71 @@ private struct PadButton: View {
                     onUp: {
                         pressed = false
                         release()
-                    }
+                    },
+                    // Arrives before onDown, so fire() sees this press's
+                    // strike position. Always recorded; the toggle is
+                    // consulted at velocity time.
+                    onDownAt: { strikeY = $0.y }
                 )
             )
+    }
+}
+
+/// Icon picker for the current edit-target pad: a small LED chip showing
+/// the pad's badge; tapping opens Auto / explicit drum types / Hidden.
+/// Rides the same hit-a-pad-to-target-it selection the velocity editor
+/// uses — no long-press, which would fight sustained notes.
+private struct PadIconMenu: View {
+    let note: Int
+    let sampleName: String?
+    let instrumentName: String?
+    let hasDrumRack: Bool
+
+    var body: some View {
+        let store = PadIconStore.shared
+        let current = store.resolve(note: note, sampleName: sampleName,
+                                    instrumentName: instrumentName,
+                                    hasDrumRack: hasDrumRack)
+        let auto = store.autoClass(note: note, sampleName: sampleName,
+                                   hasDrumRack: hasDrumRack)
+        let selection = Binding<String>(
+            get: {
+                guard let value = store.overrideValue(
+                    note: note, sampleName: sampleName,
+                    instrumentName: instrumentName) else { return "auto" }
+                return value.isEmpty ? "hidden" : value
+            },
+            set: { choice in
+                switch choice {
+                case "auto":
+                    store.set(nil, note: note, sampleName: sampleName,
+                              instrumentName: instrumentName)
+                case "hidden":
+                    store.set(nil, hidden: true, note: note, sampleName: sampleName,
+                              instrumentName: instrumentName)
+                default:
+                    store.set(DrumClass(rawValue: choice), note: note,
+                              sampleName: sampleName, instrumentName: instrumentName)
+                }
+            })
+        Menu {
+            Picker("Pad icon", selection: selection) {
+                Text("Auto (\(auto?.label ?? "none"))").tag("auto")
+                ForEach(DrumClass.allCases) { cls in
+                    Text("\(cls.badge)  \(cls.label)").tag(cls.rawValue)
+                }
+                Text("Hidden").tag("hidden")
+            }
+        } label: {
+            Text(current?.badge ?? "—")
+                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                .tracking(0.5)
+                .foregroundStyle(current == nil
+                                 ? AnyShapeStyle(.primary.opacity(0.4))
+                                 : AnyShapeStyle(Color.wvuLEDInk))
+                .frame(width: 40, height: 32)
+                .background(LEDWell(corner: 6))
+        }
     }
 }
 
@@ -435,6 +591,8 @@ private struct ChordPlayPad: View {
     /// Whether this press was routed to note repeat — the release must take
     /// the same route even if the toggle flipped mid-hold.
     @State private var routedToArp = false
+    /// Pending minimum-gate offs; a re-press cancels them (see PadButton).
+    @State private var pendingOff: DispatchWorkItem?
 
     var body: some View {
         MPCPadSurface(pressed: pressed, selected: false, corner: 10)
@@ -477,6 +635,8 @@ private struct ChordPlayPad: View {
 
     private func fire() {
         guard let chord else { return }
+        pendingOff?.cancel()
+        pendingOff = nil
         Haptics.pad(intensity: CGFloat(velocity) / 127)
         routedToArp = arp.padRepeatOn
         if routedToArp {
@@ -500,9 +660,11 @@ private struct ChordPlayPad: View {
         if routedToArp {
             for n in notes { arp.noteOff(n) }
         } else if elapsed < 0.08 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed)) {
+            let off = DispatchWorkItem { [midi] in
                 for n in notes { midi.noteOff(n) }
             }
+            pendingOff = off
+            DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - elapsed), execute: off)
         } else {
             for n in notes { midi.noteOff(n) }
         }
@@ -538,7 +700,7 @@ struct VelocityFader: View {
                             .fill(LinearGradient(colors: [.wvuLEDInk, .wvuLEDInkBright],
                                                  startPoint: .bottom, endPoint: .top))
                             .frame(width: 8, height: max(4, h * frac))
-                            .shadow(color: Color.wvuLEDInk.opacity(0.6), radius: 3)
+                            .shadow(color: Color.wvuLEDInk.opacity(Bloom.opacity(0.6)), radius: Bloom.radius(3))
                     }
                     Spacer()
                 }

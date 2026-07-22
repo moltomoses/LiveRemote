@@ -103,10 +103,10 @@ struct LEDWell: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: corner)
-                    .strokeBorder(Color.wvuLEDInk.opacity(hot ? 0.45 : 0.18), lineWidth: 1)
+                    .strokeBorder(Color.wvuLEDInk.opacity(Bloom.opacity(hot ? 0.45 : 0.18)), lineWidth: 1)
             )
-            .shadow(color: hot ? Color.wvuLEDInk.opacity(0.3) : .clear,
-                    radius: hot ? 10 : 0)
+            .shadow(color: hot ? Color.wvuLEDInk.opacity(Bloom.opacity(0.3)) : .clear,
+                    radius: hot ? Bloom.radius(10) : 0)
     }
 }
 
@@ -132,8 +132,8 @@ struct LEDText: View {
         Text(text)
             .font(.system(size: size, weight: weight, design: .monospaced))
             .foregroundStyle(dim ? Color.wvuGoldDimLED : Color.wvuLEDInk)
-            .shadow(color: glow ? Color.wvuLEDInk.opacity(hot ? 0.9 : 0.5) : .clear,
-                    radius: glow ? (hot ? 9 : 6) : 0)
+            .shadow(color: glow ? Color.wvuLEDInk.opacity(Bloom.opacity(hot ? 0.9 : 0.5)) : .clear,
+                    radius: glow ? Bloom.radius(hot ? 9 : 6) : 0)
             .lineLimit(1)
     }
 }
@@ -327,8 +327,8 @@ struct HardwareTabStrip: View {
                         Rectangle()
                             .fill(Color.wvuLEDInk)
                             .frame(width: 22, height: 2)
-                            .shadow(color: Color.wvuLEDInk.opacity(ThemeStore.shared.current.hotLEDs ? 1 : 0.9),
-                                    radius: ThemeStore.shared.current.hotLEDs ? 7 : 3)
+                            .shadow(color: Color.wvuLEDInk.opacity(Bloom.opacity(ThemeStore.shared.current.hotLEDs ? 1 : 0.9)),
+                                    radius: Bloom.radius(ThemeStore.shared.current.hotLEDs ? 7 : 3))
                             .opacity(isOn ? 1 : 0)
                     }
                     .foregroundStyle(isOn ? Color.wvuLEDInk : .primary.opacity(0.55))
@@ -368,8 +368,8 @@ struct LEDTrack: View {
                         endPoint: vertical ? .top : .trailing))
                     .frame(width: vertical ? nil : geo.size.width * frac,
                            height: vertical ? geo.size.height * frac : nil)
-                    .shadow(color: Color.wvuLEDInk.opacity(ThemeStore.shared.current.hotLEDs ? 0.95 : 0.6),
-                            radius: ThemeStore.shared.current.hotLEDs ? 5 : 3)
+                    .shadow(color: Color.wvuLEDInk.opacity(Bloom.opacity(ThemeStore.shared.current.hotLEDs ? 0.95 : 0.6)),
+                            radius: Bloom.radius(ThemeStore.shared.current.hotLEDs ? 5 : 3))
             }
         }
         .frame(width: vertical ? thickness : nil, height: vertical ? nil : thickness)

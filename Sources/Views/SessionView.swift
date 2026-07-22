@@ -34,9 +34,17 @@ enum TrackControlMode: CaseIterable {
     }
 }
 
+/// Clip a Warp & Pitch sheet edits — sheet(item:) identity.
+struct WarpTarget: Identifiable {
+    let track: Int
+    let scene: Int
+    var id: Int { track << 10 | scene }
+}
+
 struct SessionView: View {
     @Environment(LiveController.self) private var live
     @State private var controlMode: TrackControlMode = .stop
+    @State private var warpTarget: WarpTarget?
 
     private var sceneCount: Int { live.clips.first?.count ?? 0 }
 
@@ -80,6 +88,17 @@ struct SessionView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.clear)
         .refreshable { live.refresh() }
+        .sheet(item: $warpTarget, onDismiss: { live.closeWarpEditor() }) { target in
+            ClipWarpSheet(track: target.track, scene: target.scene)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .onAppear {
+            // Layout-verification hook, same idiom as PRINT_CLIP/SHOW_HELP.
+            if ProcessInfo.processInfo.environment["OPEN_WARP"] == "1" {
+                warpTarget = WarpTarget(track: 0, scene: 0)
+            }
+        }
     }
 
     /// Session record captures armed tracks into clip slots — the
@@ -286,7 +305,10 @@ struct SessionView: View {
             ForEach(0..<sceneCount, id: \.self) { scene in
                 HStack(spacing: 7) {
                     ForEach(live.tracks) { track in
-                        ClipCell(track: track, scene: scene, cellW: cellW, rowH: rowH)
+                        ClipCell(track: track, scene: scene, cellW: cellW, rowH: rowH) {
+                            live.openWarpEditor(track: track.id, scene: scene)
+                            warpTarget = WarpTarget(track: track.id, scene: scene)
+                        }
                     }
                     // Scene launch: a play keycap carrying the scene's name
                     // and color from Live (color fill like the track headers;
@@ -425,6 +447,8 @@ private struct ClipCell: View {
     let scene: Int
     let cellW: CGFloat
     let rowH: CGFloat
+    /// Opens the Warp & Pitch sheet for this cell (audio clips only).
+    let onWarpEdit: () -> Void
     @State private var blinking = false
 
     private var clip: ClipState? {
@@ -556,6 +580,15 @@ private struct ClipCell: View {
                 } label: {
                     Label("Double Loop Length", systemImage: "arrow.left.and.right.square")
                 }
+                // Audio clips only: MIDI clips have no warp/pitch/gain, and
+                // AbletonOSC answers nil for them.
+                if clip?.isMidi == false {
+                    Button {
+                        onWarpEdit()
+                    } label: {
+                        Label("Warp & Pitch…", systemImage: "waveform")
+                    }
+                }
                 // Note quantise only applies to MIDI clips — quantizing an
                 // audio clip re-warps the take, which isn't what this says.
                 if clip?.isMidi == true {
@@ -572,5 +605,159 @@ private struct ClipCell: View {
                 }
             }
         }
+    }
+}
+
+/// Warp & Pitch editor for one audio clip — remote control of the
+/// stretching Live already does (clip warp, transpose, gain), riding the
+/// AbletonOSC clip API with two-way sync while open. The sound never
+/// leaves the Mac; this panel just reaches it from the couch.
+struct ClipWarpSheet: View {
+    @Environment(LiveController.self) private var live
+    let track: Int
+    let scene: Int
+
+    /// Live's Clip.warp_mode enum, minus 5 (legacy REX — read-only).
+    private static let modes: [(value: Int, name: String)] = [
+        (0, "Beats"), (1, "Tones"), (2, "Texture"),
+        (3, "Re-Pitch"), (4, "Complex"), (6, "Complex Pro"),
+    ]
+
+    private var modeName: String {
+        Self.modes.first { $0.value == live.warpEdit.warpMode }?.name
+            ?? (live.warpEdit.warpMode == 5 ? "REX" : "—")
+    }
+
+    private var clip: ClipState? {
+        guard live.clips.indices.contains(track),
+              live.clips[track].indices.contains(scene) else { return nil }
+        return live.clips[track][scene]
+    }
+
+    private func pitchButton(_ delta: Int, _ label: String) -> some View {
+        Button {
+            Haptics.tick()
+            live.setClipPitchCoarse(live.warpEdit.pitchCoarse + delta)
+        } label: {
+            Text(label)
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .frame(width: 40, height: 32)
+                .foregroundStyle(.primary.opacity(0.7))
+                .background(KeycapSurface(corner: 6))
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(clip?.color ?? .gray)
+                    .frame(width: 16, height: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(clip?.name.isEmpty == false ? clip!.name : "Clip \(scene + 1)")
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text(live.tracks.indices.contains(track) && !live.tracks[track].name.isEmpty
+                         ? live.tracks[track].name : "Track \(track + 1)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !live.warpEdit.loaded {
+                    Text(live.isConnected ? "Syncing…" : "Not connected")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 12)
+
+            Divider().overlay(Color.wvuGold.opacity(0.3))
+
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 10) {
+                    MicroLabel("Warp")
+                        .frame(width: 44, alignment: .leading)
+                    HardwareToggle(
+                        selection: Binding(get: { live.warpEdit.warping },
+                                           set: { live.setClipWarping($0) }),
+                        options: [(false, "Off"), (true, "On")])
+                    Spacer()
+                    MicroLabel("Mode")
+                    Menu {
+                        ForEach(Self.modes, id: \.value) { mode in
+                            Button {
+                                live.setClipWarpMode(mode.value)
+                            } label: {
+                                if live.warpEdit.warpMode == mode.value {
+                                    Label(mode.name, systemImage: "checkmark")
+                                } else {
+                                    Text(mode.name)
+                                }
+                            }
+                        }
+                    } label: {
+                        LEDText(modeName, size: 12)
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .background(LEDWell(corner: 6))
+                    }
+                    // Warp mode only means something while warping is on.
+                    .disabled(!live.warpEdit.warping)
+                    .opacity(live.warpEdit.warping ? 1 : 0.4)
+                }
+
+                HStack(spacing: 6) {
+                    MicroLabel("Pitch")
+                        .frame(width: 44, alignment: .leading)
+                    pitchButton(-12, "-12")
+                    pitchButton(-1, "-1")
+                    LEDText(String(format: "%+d st", live.warpEdit.pitchCoarse),
+                            size: 13, weight: .bold)
+                        .frame(width: 64, height: 32)
+                        .background(LEDWell(corner: 6))
+                    pitchButton(1, "+1")
+                    pitchButton(12, "+12")
+                    Spacer()
+                }
+
+                HStack(spacing: 10) {
+                    MicroLabel("Fine")
+                        .frame(width: 44, alignment: .leading)
+                    HardwareHFader(
+                        value: Binding(get: { Double(live.warpEdit.pitchFine) },
+                                       set: { live.setClipPitchFine(Float($0)) }),
+                        range: -50...50)
+                        .frame(maxWidth: 260)
+                    LEDText(String(format: "%+.0f ct", live.warpEdit.pitchFine),
+                            size: 12)
+                        .frame(width: 58, height: 32)
+                        .background(LEDWell(corner: 6))
+                    Spacer()
+                }
+
+                HStack(spacing: 10) {
+                    MicroLabel("Gain")
+                        .frame(width: 44, alignment: .leading)
+                    // Live's gain is a 0…1 slider value; the fader rounds
+                    // to integers, so it runs 0…100 and maps down.
+                    HardwareHFader(
+                        value: Binding(get: { Double(live.warpEdit.gain) * 100 },
+                                       set: { live.setClipGain(Float($0 / 100)) }),
+                        range: 0...100)
+                        .frame(maxWidth: 260)
+                    LEDText(live.warpEdit.gainLabel.isEmpty ? "—" : live.warpEdit.gainLabel,
+                            size: 12)
+                        .minimumScaleFactor(0.7)
+                        .frame(width: 58, height: 32)
+                        .background(LEDWell(corner: 6))
+                    Spacer()
+                }
+            }
+            .padding(16)
+
+            Spacer(minLength: 0)
+        }
+        .background(Color.wvuNavy)
     }
 }

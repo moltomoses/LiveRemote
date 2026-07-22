@@ -134,6 +134,31 @@ final class LiveController {
     var clips: [[ClipState]] = []
     var lastError = ""
 
+    /// Warp/pitch/gain values for the one open clip editor (Session
+    /// context menu → Warp & Pitch). Device-panel pattern: fetched on
+    /// open, listened while open, dropped on close — nothing per-cell.
+    struct ClipWarpState {
+        var warping = false
+        var warpMode = 0
+        var pitchCoarse = 0
+        var pitchFine: Float = 0
+        var gain: Float = 0
+        /// Live's human-readable gain ("-3.2 dB") — display truth; `gain`
+        /// is the 0…1 control value.
+        var gainLabel = ""
+        /// First reply landed — the sheet shows a syncing hint until then.
+        var loaded = false
+    }
+    var warpEdit = ClipWarpState()
+    /// Clip the warp editor targets; -1 = closed. Also the stale-reply
+    /// drop guard, like the device panel's selectedTrack/selectedDevice.
+    var warpTrack = -1
+    var warpScene = -1
+    /// Wall-clock of the last local set per property. Listener echoes and
+    /// heartbeat polls inside this window are the user's own edit bouncing
+    /// back — applying them mid-drag makes the slider fight the finger.
+    private var warpSetTimes: [String: Date] = [:]
+
     static let maxScenes = 24
 
     init() {
@@ -182,6 +207,15 @@ final class LiveController {
         // Locators have no AbletonOSC listener, so poll them with the
         // heartbeat; the handler drops replies that didn't change.
         osc.send("/live/song/get/cue_points")
+        // The warp editor's listeners die if AbletonOSC restarts while the
+        // sheet is open (they're not re-subscribed by refreshTracks); this
+        // poll keeps it honest, and warpReply's echo gate keeps the poll
+        // from fighting an in-progress drag.
+        if warpTrack >= 0 {
+            for prop in Self.warpProps {
+                osc.send("/live/clip/get/\(prop)", [.int(Int32(warpTrack)), .int(Int32(warpScene))])
+            }
+        }
         // The whole per-track re-subscribe hangs off one unacked num_tracks
         // datagram — keep asking until the reply lands and clears the flag.
         if resubscribeTracks {
@@ -772,6 +806,92 @@ final class LiveController {
         osc.send("/live/clip_slot/get/has_clip", [.int(Int32(track)), .int(Int32(scene))])
     }
 
+    // MARK: Clip warp editor
+
+    /// The audio-clip properties the warp editor mirrors. All are settable
+    /// and listenable in the vendored AbletonOSC except gain_display_string
+    /// (get/listen only — the dB text).
+    private static let warpProps = ["warping", "warp_mode", "pitch_coarse",
+                                    "pitch_fine", "gain", "gain_display_string"]
+
+    func openWarpEditor(track: Int, scene: Int) {
+        if warpTrack >= 0 { closeWarpEditor() }
+        warpTrack = track
+        warpScene = scene
+        warpEdit = ClipWarpState()
+        warpSetTimes = [:]
+        for prop in Self.warpProps {
+            osc.send("/live/clip/get/\(prop)", [.int(Int32(track)), .int(Int32(scene))])
+            osc.send("/live/clip/start_listen/\(prop)", [.int(Int32(track)), .int(Int32(scene))])
+        }
+    }
+
+    /// Stop the listeners explicitly — subscriptions are per (prop, clip)
+    /// on the server, and a switched-away clip would keep broadcasting.
+    func closeWarpEditor() {
+        guard warpTrack >= 0 else { return }
+        for prop in Self.warpProps {
+            osc.send("/live/clip/stop_listen/\(prop)", [.int(Int32(warpTrack)), .int(Int32(warpScene))])
+        }
+        warpTrack = -1
+        warpScene = -1
+    }
+
+    // Setters: optimistic local write, then send. Type discipline matters —
+    // Live's Boost.Python bindings do NOT coerce, so warp_mode/pitch_coarse
+    // must go as ints and pitch_fine/gain as floats.
+
+    func setClipWarping(_ on: Bool) {
+        guard warpTrack >= 0 else { return }
+        warpEdit.warping = on
+        warpSetTimes["warping"] = Date()
+        osc.send("/live/clip/set/warping", [.int(Int32(warpTrack)), .int(Int32(warpScene)), .int(on ? 1 : 0)])
+    }
+
+    func setClipWarpMode(_ mode: Int) {
+        guard warpTrack >= 0 else { return }
+        warpEdit.warpMode = mode
+        warpSetTimes["warp_mode"] = Date()
+        osc.send("/live/clip/set/warp_mode", [.int(Int32(warpTrack)), .int(Int32(warpScene)), .int(Int32(mode))])
+    }
+
+    func setClipPitchCoarse(_ semis: Int) {
+        guard warpTrack >= 0 else { return }
+        let clamped = max(-48, min(48, semis))
+        warpEdit.pitchCoarse = clamped
+        warpSetTimes["pitch_coarse"] = Date()
+        osc.send("/live/clip/set/pitch_coarse", [.int(Int32(warpTrack)), .int(Int32(warpScene)), .int(Int32(clamped))])
+    }
+
+    func setClipPitchFine(_ cents: Float) {
+        guard warpTrack >= 0 else { return }
+        let clamped = max(-50, min(50, cents))
+        warpEdit.pitchFine = clamped
+        warpSetTimes["pitch_fine"] = Date()
+        osc.send("/live/clip/set/pitch_fine", [.int(Int32(warpTrack)), .int(Int32(warpScene)), .float(clamped)])
+    }
+
+    func setClipGain(_ value: Float) {
+        guard warpTrack >= 0 else { return }
+        let clamped = max(0, min(1, value))
+        warpEdit.gain = clamped
+        warpSetTimes["gain"] = Date()
+        osc.send("/live/clip/set/gain", [.int(Int32(warpTrack)), .int(Int32(warpScene)), .float(clamped)])
+        // The dB label is computed by Live — nudge it; the listener push
+        // for gain_display_string follows the set.
+        osc.send("/live/clip/get/gain_display_string", [.int(Int32(warpTrack)), .int(Int32(warpScene))])
+    }
+
+    /// Reply gate for warp-editor properties: right clip, and not an echo
+    /// of an edit the user just made here.
+    private func warpReply(_ args: [OSCValue], _ prop: String) -> OSCValue? {
+        guard args.count >= 3,
+              args[0].intValue == warpTrack,
+              args[1].intValue == warpScene else { return nil }
+        if let t = warpSetTimes[prop], Date().timeIntervalSince(t) < 0.3 { return nil }
+        return args[2]
+    }
+
     /// Prints a step pattern straight into a session clip (the Launchpad Pro
     /// "print to clip" workflow). Notes are written through the clip API, so
     /// nothing needs to be armed and the transport state doesn't matter.
@@ -1003,6 +1123,34 @@ final class LiveController {
                   let t = args[0].intValue, let s = args[1].intValue,
                   clips.indices.contains(t), clips[t].indices.contains(s) else { return }
             clips[t][s].isMidi = args[2].boolValue
+        // Warp-editor replies: listener pushes and polled gets arrive on
+        // the same addresses; warpReply drops other clips' values and the
+        // echo of an edit just made here.
+        case "/live/clip/get/warping":
+            if let v = warpReply(args, "warping") {
+                warpEdit.warping = v.boolValue
+                warpEdit.loaded = true
+            }
+        case "/live/clip/get/warp_mode":
+            if let v = warpReply(args, "warp_mode"), let m = v.intValue {
+                warpEdit.warpMode = m
+            }
+        case "/live/clip/get/pitch_coarse":
+            if let v = warpReply(args, "pitch_coarse"), let p = v.intValue {
+                warpEdit.pitchCoarse = p
+            }
+        case "/live/clip/get/pitch_fine":
+            if let v = warpReply(args, "pitch_fine") {
+                warpEdit.pitchFine = v.floatValue ?? Float(v.intValue ?? 0)
+            }
+        case "/live/clip/get/gain":
+            if let v = warpReply(args, "gain") {
+                warpEdit.gain = v.floatValue ?? Float(v.intValue ?? 0)
+            }
+        case "/live/clip/get/gain_display_string":
+            if let v = warpReply(args, "gain_display_string") {
+                warpEdit.gainLabel = v.stringValue
+            }
         case "/live/view/get/selected_track":
             // Initial reply and every change from the listener; -1 means
             // the Master or a return track is selected
