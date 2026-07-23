@@ -1,4 +1,9 @@
 name: LiveRemote
+# Marks the project as already reviewed by Xcode 27 so the issue navigator
+# stops offering "update to recommended settings" (which would edit the
+# generated pbxproj directly — and xcodegen would wipe that on next run).
+attributes:
+  LastUpgradeCheck: "2700"
 options:
   bundleIdPrefix: com.moses
   deploymentTarget:
