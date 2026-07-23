@@ -1,0 +1,9 @@
+{
+  "id" : "c422b186-a48a-4ae0-a38b-323ccae07173",
+  "targets" : [
+    {
+      "id" : "6f61be0b-cd76-43e8-8740-b99b12d0020f",
+      "name" : "LiveRemote"
+    }
+  ]
+}

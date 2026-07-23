@@ -8,6 +8,10 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
+    # Shared scheme (committed to the repo) — Xcode Cloud can only build
+    # schemes that exist in the clone, not the local xcuserdata ones.
+    scheme:
+      gatherCoverageData: false
     sources:
       - Sources
     info:
@@ -20,6 +24,7 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         NSLocalNetworkUsageDescription: Live Remote connects to Ableton Live on your Mac over your local network to send MIDI and control your session.
+        NSBluetoothAlwaysUsageDescription: Live Remote uses Bluetooth to pair wireless MIDI keyboards and pad controllers.
         ITSAppUsesNonExemptEncryption: false
         LSApplicationCategoryType: public.app-category.music
         NSBonjourServices:
