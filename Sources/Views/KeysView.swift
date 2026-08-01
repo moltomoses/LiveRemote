@@ -796,16 +796,21 @@ private struct ChordPad: View {
     @State private var pendingOff: DispatchWorkItem?
 
     /// Keycap material normally; the existing gold press fill while held.
-    @ViewBuilder private var keycap: some View {
-        if pressed {
+    /// Both layers stay mounted with opacity doing the swap — an if/else
+    /// here changes the subtree's identity when `pressed` flips, which
+    /// recreates the PressOverlay's UIView mid-press and instantly releases
+    /// the held chord (the "zero sustain" bug).
+    private var keycap: some View {
+        ZStack {
+            KeycapSurface(corner: 7)
+                .opacity(pressed ? 0 : 1)
             RoundedRectangle(cornerRadius: 7)
                 .fill(Color.wvuGold)
                 .overlay(
                     RoundedRectangle(cornerRadius: 7)
                         .strokeBorder(Color.black.opacity(0.6), lineWidth: 1)
                 )
-        } else {
-            KeycapSurface(corner: 7)
+                .opacity(pressed ? 1 : 0)
         }
     }
 
