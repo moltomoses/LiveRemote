@@ -308,8 +308,10 @@ struct SequencerView: View {
         GeometryReader { geo in
             if chordMode {
                 let spacing: CGFloat = 8
-                let side = min((geo.size.width - spacing * 3 - 24) / 4,
-                               (geo.size.height - spacing * 3) / 4)
+                // max(1,…): GeometryReader reports a zero size during layout
+                // transitions, and a negative side throws frame warnings.
+                let side = max(1, min((geo.size.width - spacing * 3 - 24) / 4,
+                                      (geo.size.height - spacing * 3) / 4))
                 HStack(spacing: 0) {
                     Spacer(minLength: spacing)
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: spacing), count: 4),
@@ -340,8 +342,9 @@ struct SequencerView: View {
             // read as one continuous 8x4 grid
             let gap: CGFloat = halves == 2 ? spacing : 0
             let cols = 4 * halves
-            let side = min((geo.size.width - spacing * CGFloat(cols - halves) - gap - 24) / CGFloat(cols),
-                           (geo.size.height - spacing * 3) / 4)
+            // max(1,…): transient zero-size geometry must not go negative.
+            let side = max(1, min((geo.size.width - spacing * CGFloat(cols - halves) - gap - 24) / CGFloat(cols),
+                                  (geo.size.height - spacing * 3) / 4))
             let padNames = live.activeDrumPads
             let gridWidth = side * 4 + spacing * 3
             // Each grid is pinned to its content width (LazyVGrid would
@@ -408,8 +411,9 @@ private struct StepGrid: View {
                 let columns = showingAll ? 16 : 8
                 let rows = visibleSteps / columns
                 let spacing: CGFloat = 7
-                let side = min((geo.size.width - CGFloat(columns - 1) * spacing - 24) / CGFloat(columns),
-                               (geo.size.height - CGFloat(rows - 1) * spacing) / CGFloat(rows))
+                // max(1,…): transient zero-size geometry must not go negative.
+                let side = max(1, min((geo.size.width - CGFloat(columns - 1) * spacing - 24) / CGFloat(columns),
+                                      (geo.size.height - CGFloat(rows - 1) * spacing) / CGFloat(rows)))
                 let originX = (geo.size.width - (CGFloat(columns) * side + CGFloat(columns - 1) * spacing)) / 2
                 let originY = (geo.size.height - (CGFloat(rows) * side + CGFloat(rows - 1) * spacing)) / 2
                 VStack(spacing: spacing) {

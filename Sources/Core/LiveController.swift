@@ -1065,7 +1065,9 @@ final class LiveController {
                 osc.send("/live/track/get/devices/name", [.int(Int32(track))])
             }
             requery()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: requery)
+            // Literal closure, not the stored one: asyncAfter's parameter is
+            // @Sendable in newer SDKs, and only a literal adapts silently.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { requery() }
         case "/live/track/get/devices/name":
             guard let t = args.first?.intValue else { return }
             let names = args.dropFirst().map { $0.stringValue }
@@ -1143,7 +1145,9 @@ final class LiveController {
                 // The trigger resolved — into playback, recording (which
                 // creates a clip), or a stop. Re-check what's there now.
                 osc.send("/live/clip_slot/get/has_clip", [.int(Int32(t)), .int(Int32(s))])
-                if tracks.indices.contains(t), tracks[t].arm {
+                if tracks.indices.contains(t), tracks[t].arm, clips[t][s].hasClip {
+                    // Querying an empty slot makes AbletonOSC traceback; a
+                    // brand-new recording's clip arrives via has_clip above.
                     osc.send("/live/clip/get/is_recording", [.int(Int32(t)), .int(Int32(s))])
                 }
             }

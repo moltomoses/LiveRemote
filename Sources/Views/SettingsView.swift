@@ -1,13 +1,16 @@
 import SwiftUI
+import CoreAudioKit
 
 struct SettingsView: View {
     @Environment(LiveController.self) private var live
     @Environment(MIDIEngine.self) private var midi
     @State private var hostField = ""
+    @State private var showBluetoothPairing = false
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
 
     var body: some View {
         @Bindable var live = live
+        @Bindable var midi = midi
         Form {
             Section("Theme") {
                 ForEach(ThemePalette.all) { palette in
@@ -104,6 +107,41 @@ struct SettingsView: View {
                 }
             }
 
+            Section {
+                Toggle(isOn: $midi.inputEnabled) {
+                    Label("Hardware MIDI Input", systemImage: "cable.connector.horizontal")
+                }
+                .tint(Color.wvuGold)
+                if midi.inputSources.isEmpty {
+                    Text("No controller detected — plug one in with USB, or pair over Bluetooth below.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(midi.inputSources, id: \.self) { source in
+                        Label(source, systemImage: "slider.horizontal.3")
+                    }
+                }
+                Button("Pair Bluetooth MIDI…") { showBluetoothPairing = true }
+                if midi.padMapCount > 0 {
+                    HStack {
+                        Text("Learned pad mappings: \(midi.padMapCount)")
+                        Spacer()
+                        Button("Reset", role: .destructive) { midi.resetPadMap() }
+                    }
+                }
+                if midi.chordTriggerCount > 0 {
+                    HStack {
+                        Text("Chord triggers: \(midi.chordTriggerCount)")
+                        Spacer()
+                        Button("Reset", role: .destructive) { midi.resetChordTriggers() }
+                    }
+                }
+            } header: {
+                Text("MIDI Controller Input")
+            } footer: {
+                Text("Controller notes play straight through to Live — pads default to C1 (36) and up, matching a Live drum rack, and keys are 1:1. If your controller's pads land elsewhere, use LEARN on the Pads tab. LEARN on the Keys tab binds a key to a whole chord pad instead; a bound key stops sending its own note.")
+            }
+
             Section("One-Time Mac Setup") {
                 VStack(alignment: .leading, spacing: 10) {
                     SetupStep(number: 1, text: "On your Mac, open Audio MIDI Setup → Window → Show MIDI Studio → Network. Click + under Sessions, enable Session 1, and set \"Who may connect to me\" to Anyone. Your iPhone/iPad appears in the Directory — select it and click Connect.")
@@ -126,7 +164,19 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Color.wvuNavy)
         .onAppear { hostField = live.host }
+        .sheet(isPresented: $showBluetoothPairing) {
+            BluetoothMIDIPairingSheet()
+        }
     }
+}
+
+/// Apple's stock Bluetooth MIDI pairing table, wrapped for SwiftUI. Pads
+/// and keyboards paired here show up as input sources immediately.
+private struct BluetoothMIDIPairingSheet: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        UINavigationController(rootViewController: CABTMIDICentralViewController())
+    }
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
 }
 
 private struct SetupStep: View {

@@ -15,6 +15,8 @@ struct PadsView: View {
     @State private var velocities: [Int: Int] = PadVelocities.load()
     @State private var editNote = 36                 // pad the slider edits — follows the last hit
     @State private var chords: [StoredChord?] = ChordBank.load()
+    @State private var learnMode = false             // MIDI Learn: taps arm pads instead of playing
+    @State private var learnArmed: Int?              // pad awaiting a controller strike
 
     private var baseNote: Int { 36 + bank * 16 }
     private var topNote: Int { baseNote + (padCount == 32 ? 31 : 15) }
@@ -34,6 +36,51 @@ struct PadsView: View {
     /// compact-height layout — all landscape iPhones, including regular-width
     /// Plus/Max models, where the ~480pt control rail can't fit vertically.
     private var narrow: Bool { hSizeClass == .compact || vSizeClass == .compact }
+
+    /// Bank LED text — doubles as the MIDI Learn prompter while learning.
+    private var bankLEDLabel: String {
+        guard learnMode else { return NoteNames.name(baseNote) + "–" + NoteNames.name(topNote) }
+        if let armed = learnArmed { return "HIT → " + NoteNames.name(armed) }
+        return "TAP A PAD"
+    }
+
+    /// MIDI Learn toggle: while lit, tap a pad then strike the controller
+    /// pad to bind it. Bindings persist; reset lives in Settings.
+    @ViewBuilder private var learnButton: some View {
+        Button {
+            learnMode.toggle()
+        } label: {
+            Text("LEARN")
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .tracking(0.8)
+                .frame(width: 56, height: 32)
+                .foregroundStyle(learnMode ? .black : .primary.opacity(0.7))
+                .background {
+                    if learnMode {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.wvuGold)
+                            .shadow(color: Color.wvuGold.opacity(Bloom.opacity(0.7)),
+                                    radius: Bloom.radius(4))
+                    } else {
+                        KeycapSurface(corner: 6)
+                    }
+                }
+        }
+    }
+
+    /// Publishes the learn sink to the engine whenever the armed pad
+    /// changes; each strike binds, then auto-advances one pad up the grid.
+    private func updateLearnCapture() {
+        guard learnMode, let target = learnArmed else {
+            midi.learnCapture = nil
+            return
+        }
+        midi.learnCapture = { controllerNote in
+            midi.assignPad(controller: controllerNote, to: target)
+            Haptics.pad(intensity: 0.6)
+            learnArmed = target + 1 <= topNote ? target + 1 : nil
+        }
+    }
 
     /// Mode toggle plus bank / pad-count controls (the compact header's
     /// first row) — hardware kit to match the iPad rail.
@@ -56,7 +103,7 @@ struct PadsView: View {
                     .foregroundStyle(.primary.opacity(0.7))
                     .background(KeycapSurface(corner: 6))
             }
-            LEDText(NoteNames.name(baseNote) + "–" + NoteNames.name(topNote), size: 12)
+            LEDText(bankLEDLabel, size: 12)
                 .minimumScaleFactor(0.7)
                 .frame(width: narrow ? 92 : 116, height: 32)
                 .background(LEDWell(corner: 6))
@@ -112,6 +159,7 @@ struct PadsView: View {
                     HStack(spacing: 8) { velocityEditor }
                     HStack(spacing: 8) {
                         ArpControlCluster(label: "Repeat", style: .repeatAll)
+                        if !chordMode { learnButton }
                         Spacer()
                         // Landscape has the width to share this row; a
                         // fourth row there would crush the grid instead.
@@ -144,6 +192,7 @@ struct PadsView: View {
                     if !chordMode {
                         HardwareToggle(selection: $touchVelocity,
                                        options: [(false, "Fixed"), (true, "Touch")])
+                        learnButton
                     }
                     Spacer()
                     velocityEditor
@@ -180,10 +229,24 @@ struct PadsView: View {
             // Keep the top pad within MIDI range when expanding to 32
             if baseNote + (padCount == 32 ? 31 : 15) > 127 { padCount = 16 }
         }
+        .onChange(of: chordMode) { _, _ in
+            learnMode = false            // learn is a drum-grid concept
+        }
+        .onChange(of: learnMode) { _, _ in
+            if !learnMode { learnArmed = nil }
+            updateLearnCapture()
+        }
+        .onChange(of: learnArmed) { _, _ in updateLearnCapture() }
         .onAppear {
             live.refreshDrumPads()
             chords = ChordBank.load()   // pick up edits made on the Keys tab
             Haptics.warmUp()
+        }
+        .onDisappear {
+            // Another tab can't consume strikes — drop the learn sink (and
+            // the mode, so coming back starts clean).
+            learnMode = false
+            midi.learnCapture = nil
         }
     }
 
@@ -191,8 +254,10 @@ struct PadsView: View {
         GeometryReader { geo in
             if chordMode {
                 let spacing: CGFloat = 10
-                let side = min((geo.size.width - spacing * 3 - 24) / 4,
-                               (geo.size.height - spacing * 3) / 4)
+                // max(1,…): GeometryReader reports a zero size during layout
+                // transitions, and a negative side throws frame warnings.
+                let side = max(1, min((geo.size.width - spacing * 3 - 24) / 4,
+                                      (geo.size.height - spacing * 3) / 4))
                 let columns = Array(repeating: GridItem(.fixed(side), spacing: spacing), count: 4)
                 LazyVGrid(columns: columns, spacing: spacing) {
                     ForEach(0..<16, id: \.self) { i in
@@ -265,7 +330,7 @@ struct PadsView: View {
                             .foregroundStyle(.primary.opacity(0.7))
                             .background(KeycapSurface(corner: 6))
                     }
-                    LEDText(NoteNames.name(baseNote) + "–" + NoteNames.name(topNote), size: 11)
+                    LEDText(bankLEDLabel, size: 11)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity)
                         .frame(height: 32)
@@ -286,6 +351,9 @@ struct PadsView: View {
                 MicroLabel("Strike")
                 HardwareToggle(selection: $touchVelocity,
                                options: [(false, "Fixed"), (true, "Touch")])
+
+                MicroLabel("MIDI Learn")
+                learnButton
             }
 
             MicroLabel("Mode")
@@ -312,8 +380,9 @@ struct PadsView: View {
             let halves = padCount == 32 ? 2 : 1
             let gap: CGFloat = halves == 2 ? spacing : 0
             let cols = 4 * halves
-            let side = min((geo.size.width - spacing * CGFloat(cols - halves) - gap - 24) / CGFloat(cols),
-                           (geo.size.height - spacing * 3) / 4)
+            // max(1,…): transient zero-size geometry must not go negative.
+            let side = max(1, min((geo.size.width - spacing * CGFloat(cols - halves) - gap - 24) / CGFloat(cols),
+                                  (geo.size.height - spacing * 3) / 4))
             let padNames = live.activeDrumPads
             let gridWidth = side * 4 + spacing * 3
             HStack(spacing: 0) {
@@ -335,7 +404,11 @@ struct PadsView: View {
                                           hasDrumRack: !padNames.isEmpty),
                                       velocity: UInt8(max(1, min(velocities[note] ?? Int(velocity), 127))),
                                       isEditTarget: editNote == note,
-                                      size: side) {
+                                      externallyLit: midi.externallyActive.contains(note),
+                                      learnMode: learnMode,
+                                      learnArmed: learnArmed == note,
+                                      size: side,
+                                      onLearnTap: { learnArmed = note }) {
                                 editNote = note
                             }
                         }
@@ -361,10 +434,22 @@ private struct PadButton: View {
     var icon: DrumClass?
     let velocity: UInt8
     let isEditTarget: Bool
+    /// Lit by an incoming hardware-controller note (post-mapping).
+    let externallyLit: Bool
+    /// MIDI Learn: taps arm the pad for binding instead of playing it.
+    let learnMode: Bool
+    /// This pad is armed, waiting for a controller strike.
+    let learnArmed: Bool
     let size: CGFloat
+    let onLearnTap: () -> Void
     let onPlay: () -> Void
-    @State private var pressed = false
+    @State private var touchPressed = false
+    /// Visual pressed state: a finger on the pad OR a held controller note.
+    private var pressed: Bool { touchPressed || externallyLit }
     @State private var noteOnTime: Date?
+    /// Whether this press landed in learn mode — its release must not send
+    /// a note-off for a note-on that never happened.
+    @State private var routedToLearn = false
     /// Whether this press was routed to note repeat — the release must take
     /// the same route even if the toggle flipped mid-hold.
     @State private var routedToArp = false
@@ -388,6 +473,12 @@ private struct PadButton: View {
     }
 
     private func fire() {
+        if learnMode {
+            routedToLearn = true
+            onLearnTap()
+            Haptics.pad(intensity: 0.5)
+            return
+        }
         pendingOff?.cancel()
         pendingOff = nil
         let v = struckVelocity
@@ -406,6 +497,10 @@ private struct PadButton: View {
     /// gated/choked samples something to play. (Repeat-routed hits skip the
     /// gate dance — the engine owns their note-offs.)
     private func release() {
+        if routedToLearn {
+            routedToLearn = false
+            return
+        }
         let elapsed = noteOnTime.map { Date().timeIntervalSince($0) } ?? 0
         noteOnTime = nil
         let n = UInt8(note)
@@ -498,17 +593,26 @@ private struct PadButton: View {
                 .padding(.top, 9)
                 .opacity(pressed ? 0 : 1)
             }
+            // MIDI Learn: the armed pad glows, waiting for the strike
+            .overlay {
+                if learnArmed {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color.wvuGold, lineWidth: 2.5)
+                        .shadow(color: Color.wvuGold.opacity(Bloom.opacity(0.8)),
+                                radius: Bloom.radius(5))
+                }
+            }
             .frame(width: size, height: size)
             // UIKit touch layer: fires on touch-down with no gesture-system
             // latency, and never drops multi-finger hits
             .overlay(
                 PressOverlay(
                     onDown: {
-                        pressed = true
+                        touchPressed = true
                         fire()
                     },
                     onUp: {
-                        pressed = false
+                        touchPressed = false
                         release()
                     },
                     // Arrives before onDown, so fire() sees this press's

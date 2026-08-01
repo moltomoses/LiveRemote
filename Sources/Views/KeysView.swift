@@ -12,6 +12,10 @@ struct StoredChord: Codable, Equatable {
     var quality: Int?
     var bassClass: Int?
     var voicing: Int?
+    /// Typed-entry recipe ("Cmaj7/G@3 1-5-3-7"). Carries arrangements the
+    /// `voicing` index can't express, so a typed chord re-opens as text.
+    /// Older saves decode with this nil and keep using the picker path.
+    var spec: String?
 }
 
 enum ChordBank {
@@ -37,22 +41,11 @@ enum ChordBank {
     }
 
     /// Builder qualities: display label, name suffix, semitone intervals.
-    static let qualities: [(label: String, suffix: String, intervals: [Int])] = [
-        ("Major", "", [0, 4, 7]),
-        ("Minor", "m", [0, 3, 7]),
-        ("Diminished", "dim", [0, 3, 6]),
-        ("Augmented", "aug", [0, 4, 8]),
-        ("Sus2", "sus2", [0, 2, 7]),
-        ("Sus4", "sus4", [0, 5, 7]),
-        ("6", "6", [0, 4, 7, 9]),
-        ("Minor 6", "m6", [0, 3, 7, 9]),
-        ("Dominant 7", "7", [0, 4, 7, 10]),
-        ("Major 7", "maj7", [0, 4, 7, 11]),
-        ("Minor 7", "m7", [0, 3, 7, 10]),
-        ("9", "9", [0, 4, 7, 10, 14]),
-        ("Add 9", "add9", [0, 4, 7, 14]),
-        ("Minor 9", "m9", [0, 3, 7, 10, 14]),
-    ]
+    /// Derived from `ChordQualities.all` so the picker and the text parser
+    /// can never drift apart. Index order IS the persistence format for
+    /// `StoredChord.quality` — see the append-only warning on that table.
+    static let qualities: [(label: String, suffix: String, intervals: [Int])] =
+        ChordQualities.all.map { (label: $0.label, suffix: $0.suffix, intervals: $0.intervals) }
 
     /// Best-effort chord name: lowest note as root, intervals matched
     /// against the quality table; falls back to "C•4" style.
@@ -78,9 +71,61 @@ struct KeysView: View {
     @State private var captureIndex: Int?              // pad currently recording from the keys
     @State private var captureNotes: Set<Int> = []
     @State private var builderTarget: BuilderTarget?
+    @State private var progressionTarget: BuilderTarget?          // paste fills from this pad on
     @State private var placement: (source: Int, isCopy: Bool)?   // move/copy awaiting a destination tap
+    @State private var learnMode = false                          // taps arm a pad for a controller key
+    @State private var learnArmed: Int?                           // slot awaiting a controller strike
 
     struct BuilderTarget: Identifiable { let id: Int }
+
+    /// Learn prompt shown in place of the octave readout while binding.
+    private var learnPrompt: String {
+        guard let armed = learnArmed else { return "TAP A PAD" }
+        return "HIT KEY → \(armed + 1)"
+    }
+
+    /// MIDI Learn for chord pads: tap a pad, strike a key on the controller,
+    /// and that key fires the whole chord. Bindings persist; reset is in
+    /// Settings. Only pads that hold a chord are worth binding, so the
+    /// auto-advance skips empty ones and disarms when it runs out.
+    @ViewBuilder private var learnButton: some View {
+        Button {
+            learnMode.toggle()
+        } label: {
+            Text("LEARN")
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .tracking(0.8)
+                .frame(width: 56, height: 32)
+                .foregroundStyle(learnMode ? .black : .primary.opacity(0.7))
+                .background {
+                    if learnMode {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.wvuGold)
+                            .shadow(color: Color.wvuGold.opacity(Bloom.opacity(0.7)),
+                                    radius: Bloom.radius(4))
+                    } else {
+                        KeycapSurface(corner: 6)
+                    }
+                }
+        }
+        .helpTap(.keysChordLearn)
+    }
+
+    /// Publishes the learn sink whenever the armed pad changes. While a sink
+    /// is parked the engine swallows strikes entirely — binding a key that
+    /// already triggers a chord must not also fire that chord.
+    private func updateChordLearnCapture() {
+        guard learnMode, let target = learnArmed else {
+            midi.chordLearnCapture = nil
+            return
+        }
+        midi.chordLearnCapture = { controllerNote in
+            midi.assignChordTrigger(controller: controllerNote, to: target)
+            Haptics.pad(intensity: 0.6)
+            learnArmed = chords.indices
+                .first { $0 > target && chords[$0] != nil }
+        }
+    }
 
     // Two octaves of white keys plus the closing C.
     private var baseNote: Int { (octave + 2) * 12 }
@@ -92,7 +137,13 @@ struct KeysView: View {
     /// Capture / placement / edit hint — same strings and states as ever,
     /// shared by both header layouts.
     @ViewBuilder private var editHint: some View {
-        if captureIndex != nil {
+        if learnMode {
+            LEDText(learnPrompt, size: 12)
+                .minimumScaleFactor(0.7)
+                .frame(width: 132, height: 32)
+                .background(LEDWell(corner: 6))
+            Spacer()
+        } else if captureIndex != nil {
             Text("Tap notes, then tap the pad to store")
                 .font(.caption)
                 .foregroundStyle(Color.wvuGold)
@@ -113,7 +164,12 @@ struct KeysView: View {
     /// Text-only hint for the compact header (no trailing Spacer — the
     /// two-row layout manages spacing itself).
     @ViewBuilder private var compactHint: some View {
-        if captureIndex != nil {
+        if learnMode {
+            LEDText(learnPrompt, size: 11)
+                .minimumScaleFactor(0.7)
+                .frame(width: 112, height: 30)
+                .background(LEDWell(corner: 6))
+        } else if captureIndex != nil {
             Text("Tap notes, then the pad").font(.caption).lineLimit(1)
                 .minimumScaleFactor(0.8).foregroundStyle(Color.wvuGold)
         } else if let placement {
@@ -155,6 +211,7 @@ struct KeysView: View {
                 HardwareToggle(selection: $editMode,
                                options: [(false, "Play"), (true, "Edit")])
                     .helpTap(.keysMode)
+                learnButton
                 Spacer()
             }
             HStack(spacing: 8) {
@@ -203,6 +260,7 @@ struct KeysView: View {
             HardwareToggle(selection: $editMode,
                            options: [(false, "Play"), (true, "Edit")])
                     .helpTap(.keysMode)
+            learnButton
 
             MicroLabel("Arp")
                 .padding(.leading, 8)
@@ -255,8 +313,13 @@ struct KeysView: View {
                                 isPlacementSource: placement?.source == i,
                                 captureCount: captureNotes.count,
                                 velocity: UInt8(velocity),
+                                learnMode: learnMode,
+                                learnArmed: learnArmed == i,
+                                triggerNote: midi.triggerNote(forChordSlot: i),
                                 onTap: { padTapped(i) },
+                                onLearnTap: { learnArmed = learnArmed == i ? nil : i },
                                 onBuild: { builderTarget = BuilderTarget(id: i) },
+                                onPaste: { progressionTarget = BuilderTarget(id: i) },
                                 onRecapture: { startCapture(i) },
                                 onMove: { placement = (source: i, isCopy: false) },
                                 onCopy: { placement = (source: i, isCopy: true) },
@@ -287,14 +350,48 @@ struct KeysView: View {
         }
         .padding(.top, 12)
         .background(Color.clear)
-        .onAppear { if octave > 4 { octave = 4 } }   // older saves could sit at 5–6
+        .onAppear {
+            if octave > 4 { octave = 4 }   // older saves could sit at 5–6
+            midi.refreshChordNotes(chords)
+        }
+        .onChange(of: learnMode) { _, on in
+            if !on { learnArmed = nil }
+            // Learn owns the pads while it's lit; the edit flows would fight
+            // it for the same taps.
+            if on {
+                editMode = false
+                captureIndex = nil
+                captureNotes = []
+                placement = nil
+            }
+            updateChordLearnCapture()
+        }
+        .onChange(of: learnArmed) { _, _ in updateChordLearnCapture() }
+        .onChange(of: editMode) { _, on in if on { learnMode = false } }
+        .onDisappear {
+            // Another tab can't consume strikes — drop the sink so the
+            // controller keeps playing normally.
+            learnMode = false
+            midi.chordLearnCapture = nil
+        }
         .sheet(item: $builderTarget) { target in
             ChordBuilderSheet(
                 velocity: UInt8(velocity),
                 existing: chords[target.id],
+                defaultOctave: octave,
                 onSave: { chord in setChord(chord, at: target.id) }
             )
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $progressionTarget) { target in
+            ProgressionSheet(
+                startSlot: target.id,
+                velocity: UInt8(velocity),
+                defaultOctave: octave,
+                onFill: { parsed in fill(parsed, from: target.id) }
+            )
+            .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
     }
@@ -302,10 +399,26 @@ struct KeysView: View {
     private func setChord(_ chord: StoredChord?, at index: Int) {
         chords[index] = chord
         ChordBank.save(chords)
+        // Clearing a pad orphans any controller key bound to it — drop the
+        // binding rather than leaving a dead key.
+        if chord == nil { midi.clearChordTriggers(forSlot: index) }
+        midi.refreshChordNotes(chords)
         if captureIndex == index {
             captureIndex = nil
             captureNotes = []
         }
+    }
+
+    /// Lays a parsed progression onto consecutive pads from `start`, wrapping
+    /// nowhere — anything past the last pad is dropped (the sheet says so).
+    private func fill(_ parsed: [ChordSymbol], from start: Int) {
+        for (offset, symbol) in parsed.enumerated() {
+            let slot = start + offset
+            guard chords.indices.contains(slot) else { break }
+            chords[slot] = symbol.stored
+        }
+        ChordBank.save(chords)
+        midi.refreshChordNotes(chords)
     }
 
     private func startCapture(_ index: Int) {
@@ -323,6 +436,7 @@ struct KeysView: View {
                     chords.swapAt(index, p.source)
                 }
                 ChordBank.save(chords)
+                midi.refreshChordNotes(chords)
             }
             placement = nil
             return
@@ -333,6 +447,7 @@ struct KeysView: View {
                 let notes = captureNotes.sorted()
                 chords[index] = StoredChord(name: ChordBank.name(for: notes), notes: notes)
                 ChordBank.save(chords)
+                midi.refreshChordNotes(chords)
             }
             captureIndex = nil
             captureNotes = []
@@ -407,7 +522,9 @@ private struct PianoKeyboard: View {
                     KeyView(
                         note: z.note,
                         isBlack: z.isBlack,
-                        isPressed: pressedNotes.contains(z.note),
+                        // Lit by a finger OR a note held on a hardware controller
+                        isPressed: pressedNotes.contains(z.note)
+                            || midi.externallyActive.contains(z.note),
                         isMarked: markedNotes.contains(z.note)
                     )
                     .frame(width: z.frame.width, height: z.frame.height)
@@ -657,8 +774,14 @@ private struct ChordPad: View {
     let isPlacementSource: Bool
     let captureCount: Int
     let velocity: UInt8
+    let learnMode: Bool
+    let learnArmed: Bool
+    /// Controller key bound to this pad, shown as a corner badge.
+    let triggerNote: Int?
     let onTap: () -> Void
+    let onLearnTap: () -> Void
     let onBuild: () -> Void
+    let onPaste: () -> Void
     let onRecapture: () -> Void
     let onMove: () -> Void
     let onCopy: () -> Void
@@ -693,15 +816,24 @@ private struct ChordPad: View {
                 // amber while capturing, dashed while placing a move/copy,
                 // a faint ring while pads are editable.
                 RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(capturing || isPlacementSource
+                    .strokeBorder(capturing || isPlacementSource || learnArmed
                                       ? Color.wvuGold
-                                      : Color.wvuGold.opacity(editMode ? 0.45 : 0),
-                                  style: StrokeStyle(lineWidth: capturing || isPlacementSource ? 2 : 1,
+                                      : Color.wvuGold.opacity(editMode || learnMode ? 0.45 : 0),
+                                  style: StrokeStyle(lineWidth: capturing || isPlacementSource || learnArmed ? 2 : 1,
                                                      dash: isPlacementSource ? [4, 3] : []))
             )
             .overlay {
                 VStack(spacing: 2) {
-                    if capturing {
+                    if learnArmed {
+                        Text("HIT KEY")
+                            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(Color.wvuGold)
+                        Text(chord?.name ?? "—")
+                            .font(.system(size: 10))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .foregroundStyle(.secondary)
+                    } else if capturing {
                         Text("\(captureCount)♪")
                             .font(.system(size: 13, weight: .bold, design: .monospaced))
                             .foregroundStyle(Color.wvuGold)
@@ -733,6 +865,18 @@ private struct ChordPad: View {
                         .padding(3)
                 }
             }
+            // Bound controller key. Always visible, not just in learn mode —
+            // on stage you want to know which key fires which pad.
+            .overlay(alignment: .bottomTrailing) {
+                if let triggerNote, !capturing {
+                    Text(NoteNames.name(triggerNote))
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .foregroundStyle(pressed ? .black.opacity(0.7)
+                                                 : Color.wvuGold.opacity(0.75))
+                        .padding(.horizontal, 3)
+                        .padding(.vertical, 1)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // UIKit touch layer: SwiftUI gestures deliver touch-down late,
             // which delayed held chords. No context menu either — a
@@ -741,10 +885,12 @@ private struct ChordPad: View {
                 PressOverlay(
                     onDown: {
                         pressed = true
-                        if !editMode && chord != nil { fire() }
+                        if !editMode && !learnMode && chord != nil { fire() }
                     },
                     onUp: {
-                        if editMode {
+                        if learnMode {
+                            onLearnTap()             // arm / disarm for binding
+                        } else if editMode {
                             if capturing || placing {
                                 onTap()              // save capture / place move-copy
                             } else {
@@ -762,6 +908,7 @@ private struct ChordPad: View {
                                 titleVisibility: .visible) {
                 Button(chord == nil ? "Record from keys" : "Re-record from keys") { onRecapture() }
                 Button(chord == nil ? "Build chord…" : "Edit chord…") { onBuild() }
+                Button("Paste progression…") { onPaste() }
                 if chord != nil {
                     Button("Move / swap…") { onMove() }
                     Button("Copy to…") { onCopy() }
@@ -808,7 +955,8 @@ private struct ChordPad: View {
     }
 }
 
-/// Logic-style chord entry: root, octave, quality, bass, voicing.
+/// Logic-style chord entry: root, octave, quality, bass, voicing — plus a
+/// Type tab that takes a chord symbol as text.
 private struct ChordBuilderSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(MIDIEngine.self) private var midi
@@ -820,14 +968,24 @@ private struct ChordBuilderSheet: View {
     @State private var quality = 0
     @State private var bassClass = 0   // slash-chord bass; same as root = plain chord
     @State private var voicing = 0
+    @State private var entryMode = 0   // 0 = pickers, 1 = typed symbol
+    @State private var text = ""
+    @FocusState private var typing: Bool
 
     static let voicings = ["Close", "Drop 2", "Spread", "Octave"]
 
-    init(velocity: UInt8, existing: StoredChord? = nil,
+    init(velocity: UInt8, existing: StoredChord? = nil, defaultOctave: Int = 3,
          onSave: @escaping (StoredChord) -> Void) {
         self.velocity = velocity
         self.onSave = onSave
+        _octave = State(initialValue: defaultOctave)
         guard let existing else { return }
+        // A typed chord re-opens as text — the spec carries arrangements the
+        // picker's voicing index can't represent.
+        if let spec = existing.spec {
+            _entryMode = State(initialValue: 1)
+            _text = State(initialValue: spec)
+        }
         if let r = existing.rootClass, let o = existing.octave, let q = existing.quality {
             // Builder-made chord: restore the exact recipe
             _rootClass = State(initialValue: r)
@@ -884,54 +1042,117 @@ private struct ChordBuilderSheet: View {
         return bassClass == rootClass ? base : base + "/" + NoteNames.names[bassClass]
     }
 
+    /// The typed symbol, if it parses.
+    private var parsed: ChordSymbol? { ChordParser.parse(text, defaultOctave: octave) }
+
+    private var activeNotes: [Int] { entryMode == 0 ? notes : (parsed?.notes ?? []) }
+    private var activeName: String { entryMode == 0 ? name : (parsed?.name ?? "Chord") }
+
+    private var chordToSave: StoredChord? {
+        if entryMode == 1 { return parsed?.stored }
+        return StoredChord(name: name, notes: notes,
+                           rootClass: rootClass, octave: octave,
+                           quality: quality, bassClass: bassClass,
+                           voicing: voicing, spec: nil)
+    }
+
+    @ViewBuilder private var buildForm: some View {
+        Picker("Root", selection: $rootClass) {
+            ForEach(0..<12, id: \.self) { Text(NoteNames.names[$0]).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        Stepper("Octave: \(NoteNames.names[rootClass])\(octave)", value: $octave, in: -1...6)
+        Picker("Chord", selection: $quality) {
+            ForEach(ChordBank.qualities.indices, id: \.self) {
+                Text(ChordBank.qualities[$0].label).tag($0)
+            }
+        }
+        .pickerStyle(.menu)
+        Picker("Bass", selection: $bassClass) {
+            ForEach(0..<12, id: \.self) { Text(NoteNames.names[$0]).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        // The bass row tracks the root until the user picks their own
+        .onChange(of: rootClass) { old, new in
+            if bassClass == old { bassClass = new }
+        }
+        Picker("Voicing", selection: $voicing) {
+            ForEach(Self.voicings.indices, id: \.self) {
+                Text(Self.voicings[$0]).tag($0)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    @ViewBuilder private var typeForm: some View {
+        Section {
+            TextField("Cmaj7/G  1-5-3-7", text: $text)
+                .font(.system(.title3, design: .monospaced))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($typing)
+                .submitLabel(.done)
+            if !text.trimmingCharacters(in: .whitespaces).isEmpty && parsed == nil {
+                Label("Can't read that chord", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Chord")
+        } footer: {
+            // One literal, not a concatenation: `Text` only parses markdown
+            // through its LocalizedStringKey initialiser, and a `+` expression
+            // binds to the plain-String overload instead.
+            Text("A slashed **letter** is the bass note — `Aadd11/D`. A trailing **number** is a voicing — `E/5` or `E 5`. Spell a voicing out from the bass up with degrees: `Cmaj7 1-5-3-7` is C-G-E-B. `@3` sets the octave.")
+        }
+        Section("Voicings") {
+            Text(ChordVoicing.presetNames.enumerated()
+                    .map { "\($0.offset + 1) \($0.element)" }
+                    .joined(separator: "   "))
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(.secondary)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Root", selection: $rootClass) {
-                    ForEach(0..<12, id: \.self) { Text(NoteNames.names[$0]).tag($0) }
+                Picker("Entry", selection: $entryMode) {
+                    Text("Build").tag(0)
+                    Text("Type").tag(1)
                 }
                 .pickerStyle(.segmented)
-                Stepper("Octave: \(NoteNames.names[rootClass])\(octave)", value: $octave, in: -1...6)
-                Picker("Chord", selection: $quality) {
-                    ForEach(ChordBank.qualities.indices, id: \.self) {
-                        Text(ChordBank.qualities[$0].label).tag($0)
+
+                if entryMode == 0 {
+                    buildForm
+                } else {
+                    typeForm
+                }
+
+                Section {
+                    Text(activeNotes.isEmpty ? "—"
+                         : activeNotes.map { NoteNames.name($0) }.joined(separator: "  "))
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        preview()
+                    } label: {
+                        Label("Preview \(activeName)", systemImage: "play.circle")
                     }
-                }
-                .pickerStyle(.menu)
-                Picker("Bass", selection: $bassClass) {
-                    ForEach(0..<12, id: \.self) { Text(NoteNames.names[$0]).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                // The bass row tracks the root until the user picks their own
-                .onChange(of: rootClass) { old, new in
-                    if bassClass == old { bassClass = new }
-                }
-                Picker("Voicing", selection: $voicing) {
-                    ForEach(Self.voicings.indices, id: \.self) {
-                        Text(Self.voicings[$0]).tag($0)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Text(notes.map { NoteNames.name($0) }.joined(separator: "  "))
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                Button {
-                    preview()
-                } label: {
-                    Label("Preview \(name)", systemImage: "play.circle")
+                    .disabled(activeNotes.isEmpty)
+                } header: {
+                    Text("Notes")
                 }
             }
-            .navigationTitle(name)
+            .navigationTitle(activeName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        onSave(StoredChord(name: name, notes: notes,
-                                           rootClass: rootClass, octave: octave,
-                                           quality: quality, bassClass: bassClass,
-                                           voicing: voicing))
+                        if let chord = chordToSave { onSave(chord) }
                         dismiss()
                     }
+                    .disabled(activeNotes.isEmpty)
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -941,7 +1162,7 @@ private struct ChordBuilderSheet: View {
     }
 
     private func preview() {
-        let ns = notes.map { UInt8($0) }
+        let ns = activeNotes.map { UInt8($0) }
         for n in ns { midi.noteOn(n, velocity: velocity) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             for n in ns { midi.noteOff(n) }
@@ -1030,5 +1251,126 @@ private extension Color {
         self.init(red: Double((hex >> 16) & 0xFF) / 255,
                   green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+/// Paste a whole progression — "E/5, Bm7/2, DM9/4, A/1" — onto consecutive
+/// chord pads. Every chord is parsed live so you can see what landed and what
+/// didn't before committing anything.
+private struct ProgressionSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(MIDIEngine.self) private var midi
+    let startSlot: Int
+    let velocity: UInt8
+    let defaultOctave: Int
+    let onFill: ([ChordSymbol]) -> Void
+
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    private var entries: [(text: String, chord: ChordSymbol?)] {
+        ChordParser.parseProgression(text, defaultOctave: defaultOctave)
+    }
+
+    /// Pads left from the tapped one to the end of the bank.
+    private var capacity: Int { ChordBank.slots - startSlot }
+
+    private var recognized: [ChordSymbol] { entries.compactMap(\.chord) }
+    private var overflow: Int { max(0, recognized.count - capacity) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("E/5, Bm7/2, DM9/4, A/1", text: $text, axis: .vertical)
+                        .font(.system(.body, design: .monospaced))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .lineLimit(3...6)
+                        .focused($typing)
+                } header: {
+                    Text("Progression")
+                } footer: {
+                    Text("Separate chords with commas or new lines. Filling starts at pad \(startSlot + 1) and overwrites whatever is there.")
+                }
+
+                if !entries.isEmpty {
+                    Section {
+                        ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                            row(index: index, entry: entry)
+                        }
+                    } header: {
+                        Text(verbatim: "\(recognized.count) chord\(recognized.count == 1 ? "" : "s") → \(min(recognized.count, capacity)) pad\(min(recognized.count, capacity) == 1 ? "" : "s")")
+                    } footer: {
+                        if overflow > 0 {
+                            Text("\(overflow) past the end of the bank won't fit and will be skipped.")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Paste Progression")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fill \(min(recognized.count, capacity)) Pads") {
+                        onFill(Array(recognized.prefix(capacity)))
+                        dismiss()
+                    }
+                    .disabled(recognized.isEmpty)
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .onAppear { typing = true }
+        }
+    }
+
+    @ViewBuilder private func row(index: Int, entry: (text: String, chord: ChordSymbol?)) -> some View {
+        let slot = startSlot + index
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            if let chord = entry.chord, slot < ChordBank.slots {
+                Text("\(slot + 1)")
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.wvuGold)
+                    .frame(width: 22, alignment: .trailing)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(chord.name)
+                        .font(.system(.body, weight: .semibold))
+                    Text(chord.notes.map { NoteNames.name($0) }.joined(separator: " ")
+                         + "  ·  " + chord.voicing.displayName)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    preview(chord)
+                } label: {
+                    Image(systemName: "play.circle")
+                }
+                .buttonStyle(.borderless)
+            } else {
+                Text(entry.chord == nil ? "?" : "—")
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.orange)
+                    .frame(width: 22, alignment: .trailing)
+                Text(entry.text)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(entry.chord == nil ? "not a chord" : "no pad left")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func preview(_ chord: ChordSymbol) {
+        let ns = chord.notes.compactMap { (0...127).contains($0) ? UInt8($0) : nil }
+        for n in ns { midi.noteOn(n, velocity: velocity) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            for n in ns { midi.noteOff(n) }
+        }
     }
 }

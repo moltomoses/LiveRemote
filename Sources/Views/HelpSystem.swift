@@ -117,6 +117,8 @@ struct HelpInfo: Equatable {
     static let keysChordPads = HelpInfo(title: "Chord Pads",
                                         tap: "Tap to play a stored chord. Tap an empty slot to capture one from the keyboard.",
                                         hold: "Hold a pad to record, build, edit, move, copy, or clear it.")
+    static let keysChordLearn = HelpInfo(title: "Chord MIDI Learn",
+                                         tap: "Binds chord pads to keys on your controller. Tap a pad, then strike the key that should fire it — that key plays the whole chord and stops sending its own note. It moves on to the next filled pad automatically. Clear the bindings in Settings.")
 
     // MARK: Sequencer
 

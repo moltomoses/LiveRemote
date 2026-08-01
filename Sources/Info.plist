@@ -30,6 +30,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Live Remote connects to Ableton Live on your Mac over your local network to send MIDI and control your session.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Live Remote uses Bluetooth to pair wireless MIDI keyboards and pad controllers.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
