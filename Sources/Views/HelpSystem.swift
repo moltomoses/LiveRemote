@@ -164,7 +164,7 @@ struct HelpInfo: Equatable {
     static let mixerFader = HelpInfo(title: "Volume",
                                      tap: "Drag to set track volume. Double-tap to snap to unity — the marked line.")
     static let mixerMidiChannel = HelpInfo(title: "MIDI Channel",
-                                           tap: "Designates the MIDI channel this track's instrument listens on. While the track is selected, the keys, pads, sequencer and any hardware controller all play on that channel — set the track's MIDI From to match in Live. — sends on channel 1.")
+                                           tap: "Designates the MIDI channel this track's instrument listens on. While the track is selected, the keys, pads, sequencer and any hardware controller all play on that channel — set the track's MIDI From to match in Live. — means no designation: the app plays on channel 1 and a hardware controller keeps its own channel.")
     static let mixerMSA = HelpInfo(title: "Mute · Solo · Arm",
                                    tap: "Per-track toggles, mirrored live from Live.")
     static let mixerDevices = HelpInfo(title: "Devices",

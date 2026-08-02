@@ -253,17 +253,26 @@ final class MIDIEngine {
 
     /// Re-resolves the outgoing channel from the selected track's
     /// designation. Anything still held across the switch gets an All Notes
-    /// Off on the old channel — its note-off would otherwise go out on the
-    /// new channel and strand the note.
+    /// Off where it's actually ringing — its note-off would otherwise go
+    /// out on the new channel and strand the note.
     private func recomputeChannel() {
         mapLock.lock()
-        let old = designatedChannelStorage ?? 0
+        let old = designatedChannelStorage
         let designated = trackChannelStorage[activeTrack]
         designatedChannelStorage = designated
         mapLock.unlock()
         currentChannel = designated.map { Int($0) + 1 }
-        if old != (designated ?? 0) {
+        guard old != designated else { return }
+        if let old {
+            // Everything (app controls + retargeted hardware) went out on
+            // the old designation — one All Notes Off covers it.
             controlChange(123, value: 0, channel: old)
+        } else {
+            // Passthrough mode: app notes went to channel 1, but hardware
+            // notes kept the controller's own channel — sweep them all.
+            for channel: UInt8 in 0..<16 {
+                controlChange(123, value: 0, channel: channel)
+            }
         }
     }
 

@@ -105,12 +105,15 @@ struct SettingsView: View {
                 Button("Reconnect MIDI") {
                     midi.reconnectAll()
                 }
-                // Where notes go right now: a mixer-designated channel when
-                // the selected track has one, else the channel-1 default.
+                // Where notes go right now: everything retargets to the
+                // mixer designation when the selected track has one;
+                // otherwise app controls send on channel 1 and hardware
+                // input keeps the controller's own channel.
                 HStack {
                     Text("Output channel")
                     Spacer()
-                    Text(midi.currentChannel.map { "CH \($0) · from Mixer" } ?? "CH 1")
+                    Text(midi.currentChannel.map { "CH \($0) · from Mixer" }
+                            ?? "CH 1 · hardware thru")
                         .foregroundStyle(.secondary)
                 }
             }
