@@ -25,6 +25,9 @@ AbletonOSC is installed in THREE places — the copy Live actually loads is
 3. `ThirdParty/AbletonOSC` in this repo (reference copy)
 
 Keep all three in sync when editing. The vendored copy diverges from upstream:
+`browser.py` adds `/live/browser/search` (case-insensitive name search across
+the whole library — a breadth-first walk bounded by results/nodes/depth and a
+1.5 s wall-clock budget, replying in `/live/browser/search_result` chunks),
 `track.py` adds `/live/track/get/drum_pads` (drum rack sample names),
 `handler.py` fixes a reload bug (a listener-clear KeyError used to abort
 `/live/api/reload` halfway, leaving the OSC server with no handlers until the

@@ -113,6 +113,29 @@ final class LiveController {
     var browserTotal = 0
     var browserLoading = false
 
+    /// One library search hit. `path` addresses the item from the category
+    /// roots, exactly like `browserPath` + a child index — so load/preview
+    /// take it directly and a folder hit can become the browsing location.
+    struct BrowserSearchResult: Identifiable {
+        let id: Int              // result index within the current reply set
+        let path: [Int]
+        let pathNames: [String]  // one name per path component; last = item
+        let isFolder: Bool
+        let isLoadable: Bool
+        var name: String { pathNames.last ?? "" }
+        var breadcrumb: String { pathNames.dropLast().joined(separator: " › ") }
+    }
+    var browserSearchQuery = ""
+    var browserSearchResults: [BrowserSearchResult] = []
+    var browserSearchTotal = 0
+    var browserSearching = false
+    /// The script capped the walk (results / nodes / time budget) — the
+    /// list is the best matches, not everything.
+    var browserSearchTruncated = false
+    /// The connected script predates /live/browser/search; the search UI
+    /// shows an update hint instead of an empty result.
+    var browserSearchUnsupported = false
+
     struct DeviceParam: Identifiable {
         let id: Int
         var name = ""
@@ -261,6 +284,7 @@ final class LiveController {
         resubscribeTracks = true
         // The script may have been updated since the capability was probed.
         fixedLengthUnsupported = false
+        browserSearchUnsupported = false
         refresh()
     }
 
@@ -700,6 +724,47 @@ final class LiveController {
         osc.send("/live/browser/stop_preview")
     }
 
+    /// Kicks off a library-wide name search on the script. Results stream
+    /// back as /live/browser/search_result chunks; replies for anything
+    /// but the latest query are dropped, so rapid re-searches are safe.
+    func searchLibrary(_ query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        browserSearchQuery = trimmed
+        browserSearchResults = []
+        browserSearchTotal = 0
+        browserSearchTruncated = false
+        guard !trimmed.isEmpty else {
+            browserSearching = false
+            return
+        }
+        browserSearching = true
+        osc.send("/live/browser/search", [.string(trimmed)])
+    }
+
+    func clearLibrarySearch() {
+        browserSearchQuery = ""
+        browserSearchResults = []
+        browserSearchTotal = 0
+        browserSearching = false
+        browserSearchTruncated = false
+    }
+
+    func loadSearchResult(_ result: BrowserSearchResult) {
+        osc.send("/live/browser/load", result.path.map { .int(Int32($0)) })
+    }
+
+    func previewSearchResult(_ result: BrowserSearchResult) {
+        osc.send("/live/browser/preview", result.path.map { .int(Int32($0)) })
+    }
+
+    /// Makes a folder hit the browser's current location — the search
+    /// reply carries the full name chain, so the breadcrumb stays honest.
+    func browseToSearchResult(_ result: BrowserSearchResult) {
+        browserPath = result.path
+        browserNames = result.pathNames
+        requestChildren()
+    }
+
     // MARK: - Tracks
 
     func setVolume(track: Int, _ value: Float) {
@@ -988,6 +1053,12 @@ final class LiveController {
                 }
                 pendingFixedLengthFire = nil
             }
+            // Old script without the vendored browser search: stop the
+            // spinner and let the UI point at the script update.
+            if text.contains("browser/search") {
+                browserSearchUnsupported = true
+                browserSearching = false
+            }
         case "/live/song/get/is_playing":
             isPlaying = args.first?.boolValue ?? false
         case "/live/song/get/tempo":
@@ -1051,6 +1122,8 @@ final class LiveController {
             recordQuantization = args.first?.intValue ?? 0
         case "/live/browser/children":
             handleBrowserChildren(args)
+        case "/live/browser/search_result":
+            handleBrowserSearchResult(args)
         case "/live/browser/load":
             // A load lands on Live's selected track and replaces its
             // instrument: rack, device chain, and (auto-)name all change.
@@ -1290,6 +1363,46 @@ final class LiveController {
         browserItems.sort { $0.id < $1.id }
         if browserItems.count >= total {
             browserLoading = false
+        }
+    }
+
+    /// Replies are (query, total, offset, truncated, then per item:
+    /// pathLen, p0…pn, displayPath, navigable, loadable) — variable-length
+    /// entries, chunked like /live/browser/children. displayPath joins the
+    /// name chain with the 0x1F unit separator (item names can contain "/").
+    private func handleBrowserSearchResult(_ args: [OSCValue]) {
+        guard args.count >= 4 else { return }
+        // Chunks for an earlier keystroke can land after the query moved
+        // on — matching on the echoed query keeps the lists from mixing.
+        guard args[0].stringValue == browserSearchQuery else { return }
+        guard let total = args[1].intValue,
+              let offset = args[2].intValue else { return }
+        browserSearchTotal = total
+        browserSearchTruncated = (args[3].intValue ?? 0) != 0
+
+        var i = 4
+        var index = offset
+        while i < args.count {
+            guard let pathLen = args[i].intValue, pathLen > 0,
+                  i + pathLen + 4 <= args.count else { break }
+            let path = args[(i + 1)...(i + pathLen)].compactMap { $0.intValue }
+            guard path.count == pathLen,
+                  let navigable = args[i + pathLen + 2].intValue,
+                  let loadable = args[i + pathLen + 3].intValue else { break }
+            let names = args[i + pathLen + 1].stringValue
+                .components(separatedBy: "\u{1F}")
+            let result = BrowserSearchResult(id: index, path: path, pathNames: names,
+                                             isFolder: navigable != 0,
+                                             isLoadable: loadable != 0)
+            if !browserSearchResults.contains(where: { $0.id == index }) {
+                browserSearchResults.append(result)
+            }
+            index += 1
+            i += pathLen + 4
+        }
+        browserSearchResults.sort { $0.id < $1.id }
+        if browserSearchResults.count >= total {
+            browserSearching = false
         }
     }
 
