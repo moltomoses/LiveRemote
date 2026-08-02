@@ -23,6 +23,11 @@ struct LiveRemoteApp: App {
                     arp.tempo = { [weak live = live] in live?.tempo ?? 120 }
                 }
         }
+        .onChange(of: live.resolvedSelectedTrack, initial: true) { _, track in
+            // The engine follows the selected track so mixer-designated
+            // MIDI channels apply to everything the app sends.
+            midi.activeTrack = track
+        }
         .onChange(of: live.isConnected || !midi.connectedHosts.isEmpty, initial: true) { _, connected in
             // A remote on a stand is watched, not touched — the idle timer
             // would dim and lock mid-set, tearing down the MIDI/OSC link.

@@ -7,6 +7,10 @@ A personal iPhone/iPad remote for Ableton Live — drum pads, piano keys, sessio
 
 - **Pads & Keys** send MIDI over Apple Network MIDI (built into iOS/macOS).
   Ableton sees the device as a normal MIDI keyboard ("Network Session 1").
+  Each mixer strip's CH chip designates a MIDI channel for its track: while
+  that track is selected, pads/keys/sequencer/arp — and any forwarded
+  hardware controller — send on that channel (set the track's MIDI From to
+  the matching channel in Live). No designation = channel 1.
 - **Transport / Mixer / Session** talk to the [AbletonOSC](https://github.com/ideoforms/AbletonOSC)
   Remote Script over Wi-Fi (UDP ports 11000/11001), with two-way state sync
   (track names, colors, volumes, play state, tempo, clips).

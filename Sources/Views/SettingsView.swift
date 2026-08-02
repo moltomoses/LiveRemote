@@ -105,6 +105,14 @@ struct SettingsView: View {
                 Button("Reconnect MIDI") {
                     midi.reconnectAll()
                 }
+                // Where notes go right now: a mixer-designated channel when
+                // the selected track has one, else the channel-1 default.
+                HStack {
+                    Text("Output channel")
+                    Spacer()
+                    Text(midi.currentChannel.map { "CH \($0) · from Mixer" } ?? "CH 1")
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section {
