@@ -174,6 +174,15 @@ struct HelpInfo: Equatable {
     static let mixerDevices = HelpInfo(title: "Devices",
                                        tap: "The selected track's device chain. Tap a device to edit its parameters.")
 
+    // MARK: Perform
+
+    static let performTracks = HelpInfo(title: "Perform Target",
+                                        tap: "Pick the track whose device the dials and X/Y pad drive. Slice a loop to a Drum Rack in Live and its track here becomes a slicer performance page.")
+    static let performDials = HelpInfo(title: "Macro Dials",
+                                       tap: "The selected device's first eight parameters — a rack's Macro knobs. Drag up or down like an encoder; the arc mirrors Live.")
+    static let performXY = HelpInfo(title: "X/Y Pad",
+                                    tap: "One finger, two macros: X drives one, Y the other — assign each in the menus above. A surface Live itself doesn't have.")
+
     // MARK: Commands
 
     static let cmdsBanks = HelpInfo(title: "Banks",

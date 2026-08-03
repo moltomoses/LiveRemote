@@ -12,7 +12,7 @@ struct ContentView: View {
             // Hardware tab strip replaces the system tab bar: a chassis
             // rack row between the transport and the page.
             HardwareTabStrip(selection: $selectedTab,
-                             items: ["Pads", "Keys", "Seq", "Session", "Mixer", "Cmds"])
+                             items: ["Pads", "Keys", "Seq", "Session", "Mixer", "Perf", "Cmds"])
                 .padding(.vertical, 6)
             // Hand-rolled pager, not TabView: UIKit caps a tab bar at five
             // items on iPhone and exiles the sixth into a "More" navigation
@@ -33,7 +33,8 @@ struct ContentView: View {
                     page(2) { SequencerView() }
                     page(3) { SessionView() }
                     page(4) { MixerView() }
-                    page(5) { CommandsView() }
+                    page(5) { PerformView() }
+                    page(6) { CommandsView() }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }

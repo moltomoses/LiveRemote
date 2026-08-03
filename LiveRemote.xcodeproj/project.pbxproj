@@ -24,6 +24,7 @@
 		922E77AB7ED37858EB99AFFE /* TransportBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F5B6E8CAC3467747196B55 /* TransportBar.swift */; };
 		954C49C2526B79A86BBAC47A /* ChordSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 687981BCBC80EB9441B42414 /* ChordSymbol.swift */; };
 		AF52EDE15971768C38432FD8 /* SequencerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4799E041BCC07B3D5BB709EB /* SequencerView.swift */; };
+		7E4F0A11C3D5E6F708192A3C /* PerformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E4F0A11C3D5E6F708192A3B /* PerformView.swift */; };
 		B44962A507CD74D56F3F22C1 /* KeysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC5CA7B90C73B091A7E95A24 /* KeysView.swift */; };
 		B88ED178E2A9F13171CC9DF4 /* MixerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A42AB393BE5864B13A23CE7 /* MixerView.swift */; };
 		BD74514047479507F39102B6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5AB7570C0C0260AB3CC3903 /* Assets.xcassets */; };
@@ -41,6 +42,7 @@
 		02E5E547274093F01956FA31 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		13F5B6E8CAC3467747196B55 /* TransportBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportBar.swift; sourceTree = "<group>"; };
 		4799E041BCC07B3D5BB709EB /* SequencerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerView.swift; sourceTree = "<group>"; };
+		7E4F0A11C3D5E6F708192A3B /* PerformView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformView.swift; sourceTree = "<group>"; };
 		48BE89C6315CDA0A117C2554 /* CommandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandsView.swift; sourceTree = "<group>"; };
 		687981BCBC80EB9441B42414 /* ChordSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordSymbol.swift; sourceTree = "<group>"; };
 		846F1E37F1E43D4F5BD4C054 /* OSCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCClient.swift; sourceTree = "<group>"; };
@@ -91,6 +93,7 @@
 				8A42AB393BE5864B13A23CE7 /* MixerView.swift */,
 				E0788CDC22A683AF6503E050 /* PadsView.swift */,
 				4799E041BCC07B3D5BB709EB /* SequencerView.swift */,
+				7E4F0A11C3D5E6F708192A3B /* PerformView.swift */,
 				E78A5E5505014C105953B744 /* SessionView.swift */,
 				E6C572EF6FEB4D40AAABAF98 /* SettingsView.swift */,
 				02E5E547274093F01956FA31 /* Theme.swift */,
@@ -229,6 +232,7 @@
 				2D0237F03E8E465BC546C35C /* PadsView.swift in Sources */,
 				D19B98EFCDB9687948F934EE /* SequencerEngine.swift in Sources */,
 				AF52EDE15971768C38432FD8 /* SequencerView.swift in Sources */,
+				7E4F0A11C3D5E6F708192A3C /* PerformView.swift in Sources */,
 				F50EADB9FEE3AC972E5642CB /* SessionView.swift in Sources */,
 				7C25ECCB610E41195BBFD89B /* SettingsView.swift in Sources */,
 				4604D5ED4431FE5C06E9CD71 /* Theme.swift in Sources */,
