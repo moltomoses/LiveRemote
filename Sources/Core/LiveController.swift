@@ -432,6 +432,8 @@ final class LiveController {
                 osc.send("/live/track/get/\(prop)", [.int(t)])
                 osc.send("/live/track/start_listen/\(prop)", [.int(t)])
             }
+            // Input routing summary for the mixer's routing button
+            refreshInputRouting(track: i)
             for s in 0..<sceneCount {
                 osc.send("/live/clip_slot/get/has_clip", [.int(t), .int(Int32(s))])
                 // Queued-launch flash, Launchpad-style: fires on the press
@@ -679,6 +681,69 @@ final class LiveController {
         osc.send("/live/device/set/parameter/value",
                  [.int(Int32(selectedTrack)), .int(Int32(selectedDevice)),
                   .int(Int32(param)), .float(value)])
+    }
+
+    // MARK: - Input routing (Live's MIDI From / Audio From section)
+
+    /// One track's input routing as Live reports it: the source port
+    /// ("All Ins", "Network (RTP Session 1)", a controller), the channel
+    /// within it ("All Channels", "Ch. 5", "1/2" on audio tracks), and the
+    /// monitor state. The summary fields refresh with every track sweep;
+    /// the available lists load when the mixer's routing popover opens.
+    struct RoutingState {
+        var inputType = ""
+        var inputChannel = ""
+        var availableTypes: [String] = []
+        var availableChannels: [String] = []
+        var monitor = 1                    // Live: 0 = In, 1 = Auto, 2 = Off
+        var hasMidiInput = false
+        /// True once the popover's full query has answered — gates the pickers.
+        var detailLoaded = false
+    }
+    var routing: [Int: RoutingState] = [:]
+
+    /// Summary query, part of every track refresh: enough for the strip
+    /// button label without the heavyweight available lists. Also keeps a
+    /// listener on the monitor state — it's a plain listenable property.
+    func refreshInputRouting(track: Int) {
+        let t = Int32(track)
+        osc.send("/live/track/get/has_midi_input", [.int(t)])
+        osc.send("/live/track/get/input_routing_type", [.int(t)])
+        osc.send("/live/track/get/input_routing_channel", [.int(t)])
+        osc.send("/live/track/get/current_monitoring_state", [.int(t)])
+        osc.send("/live/track/start_listen/current_monitoring_state", [.int(t)])
+    }
+
+    /// Full query for the routing popover: the port and channel lists too.
+    func queryInputRouting(track: Int) {
+        refreshInputRouting(track: track)
+        let t = Int32(track)
+        osc.send("/live/track/get/available_input_routing_types", [.int(t)])
+        osc.send("/live/track/get/available_input_routing_channels", [.int(t)])
+    }
+
+    /// Sets the track's input port (Live's "MIDI From" / "Audio From").
+    /// The channel list depends on the port, so both are re-queried for
+    /// wherever Live lands.
+    func setInputRoutingType(track: Int, _ name: String) {
+        routing[track, default: RoutingState()].inputType = name
+        let t = Int32(track)
+        osc.send("/live/track/set/input_routing_type", [.int(t), .string(name)])
+        osc.send("/live/track/get/available_input_routing_channels", [.int(t)])
+        osc.send("/live/track/get/input_routing_channel", [.int(t)])
+    }
+
+    func setInputRoutingChannel(track: Int, _ name: String) {
+        routing[track, default: RoutingState()].inputChannel = name
+        osc.send("/live/track/set/input_routing_channel",
+                 [.int(Int32(track)), .string(name)])
+    }
+
+    /// 0 = In, 1 = Auto, 2 = Off — Live's monitor radio group.
+    func setMonitorState(track: Int, _ state: Int) {
+        routing[track, default: RoutingState()].monitor = state
+        osc.send("/live/track/set/current_monitoring_state",
+                 [.int(Int32(track)), .int(Int32(state))])
     }
 
     // MARK: - Library browser
@@ -1196,6 +1261,37 @@ final class LiveController {
             withTrack(args) { $0.solo = args[1].boolValue }
         case "/live/track/get/arm":
             withTrack(args) { $0.arm = args[1].boolValue }
+        case "/live/track/get/has_midi_input":
+            guard let t = args.first?.intValue, args.count > 1 else { return }
+            var r = routing[t] ?? RoutingState()
+            r.hasMidiInput = args[1].boolValue
+            routing[t] = r
+        case "/live/track/get/input_routing_type":
+            guard let t = args.first?.intValue, args.count > 1 else { return }
+            var r = routing[t] ?? RoutingState()
+            r.inputType = args[1].stringValue
+            routing[t] = r
+        case "/live/track/get/input_routing_channel":
+            guard let t = args.first?.intValue, args.count > 1 else { return }
+            var r = routing[t] ?? RoutingState()
+            r.inputChannel = args[1].stringValue
+            routing[t] = r
+        case "/live/track/get/current_monitoring_state":
+            guard let t = args.first?.intValue, args.count > 1 else { return }
+            var r = routing[t] ?? RoutingState()
+            r.monitor = args[1].intValue ?? 1
+            routing[t] = r
+        case "/live/track/get/available_input_routing_types":
+            guard let t = args.first?.intValue else { return }
+            var r = routing[t] ?? RoutingState()
+            r.availableTypes = args.dropFirst().map { $0.stringValue }
+            r.detailLoaded = true
+            routing[t] = r
+        case "/live/track/get/available_input_routing_channels":
+            guard let t = args.first?.intValue else { return }
+            var r = routing[t] ?? RoutingState()
+            r.availableChannels = args.dropFirst().map { $0.stringValue }
+            routing[t] = r
         case "/live/track/get/playing_slot_index":
             withTrack(args) { $0.playingSlotIndex = args[1].intValue ?? -1 }
             // Recording only ever happens in the playing slot: clear stale

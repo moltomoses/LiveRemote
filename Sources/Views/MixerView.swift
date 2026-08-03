@@ -80,16 +80,15 @@ private struct TrackStrip: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .onTapGesture { Haptics.tick(); live.selectTrack(track.id) }
 
-            // Pan — double-tap to recenter. The CH chip beside the label
-            // designates the MIDI channel this track's instrument listens
-            // on; selecting the track routes keys/pads/sequencer there.
+            // Input routing: Live's MIDI From / Audio From for this track,
+            // set directly from the popover. On MIDI tracks the channel
+            // choice also drives the app's own send channel.
+            RoutingControl(track: track.id)
+                .helpTap(.mixerMidiChannel)
+
+            // Pan — double-tap to recenter
             VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    MicroLabel("Pan")
-                    Spacer(minLength: 4)
-                    MidiChannelChip(track: track.id)
-                        .helpTap(.mixerMidiChannel)
-                }
+                MicroLabel("Pan")
                 PanSlider(
                     value: Binding(
                         get: { track.pan },
@@ -137,37 +136,203 @@ private struct TrackStrip: View {
     }
 }
 
-/// LED chip designating the MIDI channel this track plays on. Tap for a
-/// 1–16 picker (Off clears). While the track is selected, everything the
-/// app sends — keys, pads, sequencer, arp, and forwarded hardware input —
-/// goes out on the designated channel; it lights gold to say so. "—"
-/// means no designation: channel 1, hardware input passed through as-is.
-private struct MidiChannelChip: View {
+/// Full-width input-routing button: reads back the channel Live's track
+/// actually listens on ("IN · CH 2", "IN · ALL", audio "IN · 1/2"); tap
+/// opens the routing popover. Lights gold while the app is retargeting
+/// its output to this track's channel (designated + selected).
+private struct RoutingControl: View {
+    @Environment(LiveController.self) private var live
+    @Environment(MIDIEngine.self) private var midi
+    let track: Int
+    @State private var showPopover = false
+
+    /// "Ch. 2" → "CH 2", "All Channels" → "ALL"; audio names ("1/2") as-is.
+    static func shortChannel(_ name: String) -> String {
+        if name == "All Channels" { return "ALL" }
+        if name.hasPrefix("Ch. ") { return "CH " + name.dropFirst(4) }
+        return name.uppercased()
+    }
+
+    var body: some View {
+        let designated = midi.channel(forTrack: track)
+        let liveChannel = live.routing[track]?.inputChannel ?? ""
+        let isRouting = designated != nil && live.resolvedSelectedTrack == track
+        let label = liveChannel.isEmpty
+            ? (designated.map { "IN · CH \($0)" } ?? "IN · —")
+            : "IN · " + Self.shortChannel(liveChannel)
+        Button {
+            Haptics.tick()
+            live.queryInputRouting(track: track)
+            showPopover = true
+        } label: {
+            LEDText(label, size: 10, weight: .bold, glow: isRouting,
+                    dim: liveChannel.isEmpty && designated == nil)
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+                .background(LEDWell(corner: 6))
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showPopover, arrowEdge: .top) {
+            RoutingPopover(track: track)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// Live's routing section for one track, editable from the iPad: input
+/// port (MIDI From / Audio From), input channel, and monitor state. On
+/// MIDI tracks, picking a channel also designates the app's send channel
+/// so the strip and Live can't drift apart.
+private struct RoutingPopover: View {
     @Environment(LiveController.self) private var live
     @Environment(MIDIEngine.self) private var midi
     let track: Int
 
+    private var state: LiveController.RoutingState {
+        live.routing[track] ?? LiveController.RoutingState()
+    }
+
+    private var trackName: String {
+        guard let t = live.tracks.first(where: { $0.id == track }) else {
+            return "Track \(track + 1)"
+        }
+        return t.name.isEmpty ? "Track \(t.id + 1)" : t.name
+    }
+
     var body: some View {
-        let channel = midi.channel(forTrack: track)
-        let isRouting = channel != nil && live.resolvedSelectedTrack == track
-        Menu {
-            Picker("MIDI Channel", selection: Binding(
-                get: { channel ?? 0 },
-                set: { Haptics.tick(); midi.setChannel($0 == 0 ? nil : $0, forTrack: track) }
-            )) {
-                Text("Off").tag(0)
-                ForEach(1...16, id: \.self) { ch in
-                    Text("Channel \(ch)").tag(ch)
+        VStack(alignment: .leading, spacing: 12) {
+            MicroLabel(state.hasMidiInput ? "MIDI From · \(trackName)"
+                                          : "Audio From · \(trackName)")
+
+            if !state.detailLoaded {
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 60)
+            } else {
+                // Input port — Live's first routing dropdown
+                Menu {
+                    ForEach(state.availableTypes, id: \.self) { name in
+                        Button {
+                            Haptics.tick()
+                            live.setInputRoutingType(track: track, name)
+                        } label: {
+                            if name == state.inputType {
+                                Label(name, systemImage: "checkmark")
+                            } else {
+                                Text(name)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(state.inputType.isEmpty ? "—" : state.inputType)
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .frame(maxWidth: .infinity)
+                    .background(KeycapSurface(corner: 7))
+                }
+                .buttonStyle(.plain)
+
+                // Input channel — Live's second dropdown, as a chip grid
+                if !state.availableChannels.isEmpty {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6),
+                                             count: 6),
+                              spacing: 6) {
+                        ForEach(state.availableChannels, id: \.self) { name in
+                            let isOn = name == state.inputChannel
+                            Button {
+                                Haptics.tick()
+                                live.setInputRoutingChannel(track: track, name)
+                                syncDesignation(to: name)
+                            } label: {
+                                Text(name == "All Channels"
+                                     ? "ALL"
+                                     : name.replacingOccurrences(of: "Ch. ", with: ""))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
+                                    .foregroundStyle(isOn ? Color.wvuGold : .primary.opacity(0.6))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 28)
+                                    .background {
+                                        if isOn {
+                                            LEDWell(corner: 6)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 6)
+                                                        .strokeBorder(Color.wvuGold.opacity(0.35),
+                                                                      lineWidth: 1)
+                                                )
+                                        } else {
+                                            KeycapSurface(corner: 6)
+                                        }
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                // Monitor — In / Auto / Off, exactly Live's radio group
+                MicroLabel("Monitor")
+                HStack(spacing: 6) {
+                    ForEach(Array(["IN", "AUTO", "OFF"].enumerated()), id: \.offset) { i, name in
+                        let isOn = state.monitor == i
+                        Button {
+                            Haptics.tick()
+                            live.setMonitorState(track: track, i)
+                        } label: {
+                            Text(name)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(isOn ? Color.black.opacity(0.85)
+                                                      : .primary.opacity(0.6))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 28)
+                                .background {
+                                    if isOn {
+                                        RoundedRectangle(cornerRadius: 7)
+                                            .fill(Color.wvuGold)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 7)
+                                                    .strokeBorder(Color.black.opacity(0.6),
+                                                                  lineWidth: 1)
+                                            )
+                                    } else {
+                                        KeycapSurface(corner: 7)
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if state.hasMidiInput {
+                    Text("The app's keys, pads and sequencer follow the channel picked here while this track is selected.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        } label: {
-            LEDText(channel.map { "CH \($0)" } ?? "CH —",
-                    size: 9, weight: .bold, glow: isRouting, dim: channel == nil)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(LEDWell(corner: 4))
         }
-        .buttonStyle(.plain)
+        .padding(14)
+        .frame(width: 300)
+    }
+
+    /// Keeps the app's send-channel designation in step with Live's input
+    /// channel on MIDI tracks: "Ch. N" designates N, "All Channels" clears
+    /// (any channel reaches the track, so the default passthrough is right).
+    private func syncDesignation(to name: String) {
+        guard state.hasMidiInput else { return }
+        if name.hasPrefix("Ch. "), let n = Int(name.dropFirst(4)) {
+            midi.setChannel(n, forTrack: track)
+        } else {
+            midi.setChannel(nil, forTrack: track)
+        }
     }
 }
 
