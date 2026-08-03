@@ -153,7 +153,7 @@ struct SettingsView: View {
                 Text("Controller notes play straight through to Live — pads default to C1 (36) and up, matching a Live drum rack, and keys are 1:1. If your controller's pads land elsewhere, use LEARN on the Pads tab. LEARN on the Keys tab binds a key to a whole chord pad instead; a bound key stops sending its own note.")
             }
 
-            Section("One-Time Mac Setup") {
+            Section {
                 VStack(alignment: .leading, spacing: 10) {
                     SetupStep(number: 1, text: "On your Mac, open Audio MIDI Setup → Window → Show MIDI Studio → Network. Click + under Sessions, enable Session 1, and set \"Who may connect to me\" to Anyone. Your iPhone/iPad appears in the Directory — select it and click Connect.")
                     SetupStep(number: 2, text: "Install the AbletonOSC control surface on your Mac — download it below, drop one folder into Live's Remote Scripts, and follow the two-minute guide. Then in Ableton Live → Settings → Link/Tempo/MIDI set a Control Surface slot to AbletonOSC. In the MIDI Ports list, enable Track for the Network Session 1 input.")
@@ -165,6 +165,8 @@ struct SettingsView: View {
                     .padding(.top, 2)
                 }
                 .padding(.vertical, 4)
+            } header: {
+                Text("One-Time Mac Setup")
             } footer: {
                 Text("LiveRemote needs its own AbletonOSC build — the stock script connects, but search and fixed-length recording won't work. The download page walks through the install.")
             }
