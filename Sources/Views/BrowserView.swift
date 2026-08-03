@@ -137,11 +137,17 @@ struct BrowserView: View {
     @ViewBuilder private var searchContent: some View {
         if live.browserSearchUnsupported {
             Spacer()
-            Text("Search needs the updated AbletonOSC script on the Mac — sync ThirdParty/AbletonOSC per the README, then reload.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+            VStack(spacing: 10) {
+                Text("Search needs a newer AbletonOSC build on your Mac. Update it from the download page, restart Live, and search lights up.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Link(destination: URL(string: "https://github.com/moltomoses/LiveRemote-AbletonOSC")!) {
+                    Label("Get the update", systemImage: "arrow.down.circle")
+                        .font(.caption.weight(.semibold))
+                }
+            }
+            .padding(.horizontal, 32)
             Spacer()
         } else if live.browserSearching && live.browserSearchResults.isEmpty {
             Spacer()

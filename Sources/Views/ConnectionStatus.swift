@@ -67,9 +67,9 @@ enum ConnectionDiagnosis {
             return "Can't reach “\(live.host)” on the network. Check that this device and the Mac are on the same Wi-Fi and the hostname is right."
         }
         if !midi.connectedHosts.isEmpty {
-            return "Your Mac is reachable (MIDI is connected), but AbletonOSC isn't answering. In Live: Settings → Link/Tempo/MIDI → set a Control Surface slot to AbletonOSC — Live updates can quietly reset this."
+            return "Your Mac is reachable (MIDI is connected), but AbletonOSC isn't answering. In Live: Settings → Link/Tempo/MIDI → set a Control Surface slot to AbletonOSC — Live updates can quietly reset this. Not installed yet? The download link is in Setup (gear icon)."
         }
-        return "Retrying automatically. Make sure the Mac is awake, Ableton Live is running, and AbletonOSC is set as a Control Surface (Live Settings → Link/Tempo/MIDI)."
+        return "Retrying automatically. Make sure the Mac is awake, Ableton Live is running, and AbletonOSC is set as a Control Surface (Live Settings → Link/Tempo/MIDI). First time here? Setup (gear icon) has the install guide."
     }
 }
 

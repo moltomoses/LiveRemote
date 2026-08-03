@@ -25,8 +25,12 @@ AbletonOSC is installed in THREE places — the copy Live actually loads is
 1. `/Applications/Ableton Live 12 Beta.app/Contents/App-Resources/MIDI Remote Scripts/AbletonOSC` ← loaded by Live
 2. `/Volumes/Samsung990 New/Ableton/Remote Scripts/AbletonOSC` (User Library copy, NOT loaded)
 3. `ThirdParty/AbletonOSC` in this repo (reference copy)
+4. `../LiveRemote-AbletonOSC/AbletonOSC` — the PUBLIC distribution repo
+   (github.com/moltomoses/LiveRemote-AbletonOSC), what customers download.
+   After changing the script, copy the updated files there too, commit, push,
+   and bump the tag (v1.0.0, v1.0.1, …).
 
-Keep all three in sync when editing. The vendored copy diverges from upstream:
+Keep all four in sync when editing. The vendored copy diverges from upstream:
 `browser.py` adds `/live/browser/search` (case-insensitive name search across
 the whole library — a breadth-first walk bounded by results/nodes/depth and a
 1.5 s wall-clock budget, replying in `/live/browser/search_result` chunks),
