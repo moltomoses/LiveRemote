@@ -124,6 +124,8 @@ final class SequencerEngine {
     /// Queue-confined mirror of the sounding slot (the observable
     /// `playingSlot` is its main-thread reflection).
     private var queuePlayingSlot = 0
+    /// Frozen scale state for lane→note mapping on the clock queue.
+    private var playbackScale = ScaleStore.Snapshot()
 
     /// Switches the edit target (and, when no chain is playing, the
     /// audible pattern — immediately, Launchpad-style). Undo history is
@@ -351,6 +353,18 @@ final class SequencerEngine {
         36 + UserDefaults.standard.integer(forKey: "padBank") * 16
     }
 
+    /// Chromatic pad-index offset of the current bank (the scale store
+    /// maps index → note from here).
+    private var bankOffset: Int {
+        UserDefaults.standard.integer(forKey: "padBank") * 16
+    }
+
+    /// Re-snapshots scale state onto the clock queue; wired to
+    /// ScaleStore.onChange by the app.
+    func refreshScale() {
+        syncPlayback()
+    }
+
     private var velocity: UInt8 {
         let v = UserDefaults.standard.double(forKey: "padVelocity")
         return UInt8(max(1, min(v == 0 ? 100 : v, 127)))
@@ -561,7 +575,7 @@ final class SequencerEngine {
                 }
             }
             if lane < Self.chordLaneBase {
-                let pitch = min(baseNote + lane, 127)
+                let pitch = ScaleStore.shared.padNote(bankOffset + lane)
                 let padVel = Int(PadVelocities.velocity(for: pitch, fallback: Int(velocity)))
                 for step in 0..<stepCount where pattern[lane][step].on {
                     let s = pattern[lane][step]
@@ -683,8 +697,10 @@ final class SequencerEngine {
         allSlots[activeSlot] = SeqPattern(steps: snapshot, stepCount: count)
         let chainSnap = chain
         let active = activeSlot
+        let scaleSnap = ScaleStore.shared.snapshot()
         queue.async { [weak self] in
             guard let self else { return }
+            self.playbackScale = scaleSnap
             self.playbackSlots = allSlots
             self.playbackChain = chainSnap
             self.chainPos = chainSnap.isEmpty ? 0 : min(self.chainPos, chainSnap.count - 1)
@@ -727,7 +743,7 @@ final class SequencerEngine {
     private func tick(_ gen: Int) {
         guard gen == generation else { return }
         let step = stepIndex
-        let base = baseNote
+        let bankIdx = bankOffset
         let vel = velocity
         // 16th note at current tempo; re-read every tick so tempo changes apply live
         let interval = 15.0 / Double(max(tempo(), 20))
@@ -802,7 +818,7 @@ final class SequencerEngine {
             let subDuration = ratchets == 1 ? duration : min(duration, slot * 0.9)
             var voices: [(note: UInt8, velocity: UInt8)] = []
             if lane < Self.chordLaneBase {
-                let note = UInt8(min(base + lane, 127))
+                let note = UInt8(playbackScale.padNote(bankIdx + lane))
                 let v = s.velocity.map { UInt8(max(1, min($0, 127))) }
                     ?? PadVelocities.velocity(for: Int(note), fallback: Int(vel))
                 voices.append((note, v))

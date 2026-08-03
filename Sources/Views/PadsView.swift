@@ -1,5 +1,87 @@
 import SwiftUI
 
+/// Scale-lock control: an LED chip ("C PMIN ·K") opening root + scale
+/// pickers and the Push-style in-key layout toggle. Global — the Seq
+/// lanes and clip export follow the same mapping.
+struct ScaleMenu: View {
+    private var store = ScaleStore.shared
+
+    /// A scale change can strand the shared bank above the 127 clamp
+    /// (in-key climbs faster than chromatic) — walk it back down.
+    private func clampBank() {
+        let d = UserDefaults.standard
+        var b = d.integer(forKey: "padBank")
+        while b > 0 && !store.bankFits(b, padCount: 16) { b -= 1 }
+        d.set(b, forKey: "padBank")
+    }
+
+    var body: some View {
+        Menu {
+            Button {
+                Haptics.tick()
+                store.enabled = false
+                store.inKey = false
+            } label: {
+                if store.enabled { Text("Off — Chromatic") }
+                else { Label("Off — Chromatic", systemImage: "checkmark") }
+            }
+            Button {
+                Haptics.tick()
+                store.inKey.toggle()
+                if store.inKey { store.enabled = true }
+                clampBank()
+            } label: {
+                if store.inKey { Label("In-Key Pad Layout", systemImage: "checkmark") }
+                else { Text("In-Key Pad Layout") }
+            }
+            Section("Root") {
+                ForEach(0..<12, id: \.self) { r in
+                    Button {
+                        Haptics.tick()
+                        store.root = r
+                        store.enabled = true
+                        clampBank()
+                    } label: {
+                        if store.enabled && store.root == r {
+                            Label(NoteNames.names[r], systemImage: "checkmark")
+                        } else {
+                            Text(NoteNames.names[r])
+                        }
+                    }
+                }
+            }
+            Section("Scale") {
+                ForEach(ScaleType.allCases, id: \.self) { s in
+                    Button {
+                        Haptics.tick()
+                        store.scale = s
+                        store.enabled = true
+                        clampBank()
+                    } label: {
+                        if store.enabled && store.scale == s {
+                            Label(s.name, systemImage: "checkmark")
+                        } else {
+                            Text(s.name)
+                        }
+                    }
+                }
+            }
+        } label: {
+            LEDText(store.enabled
+                    ? "\(NoteNames.names[store.root]) \(store.scale.abbr)\(store.inKey ? " ·K" : "")"
+                    : "SCALE",
+                    size: 10, weight: .bold, dim: !store.enabled)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 8)
+                .frame(height: 32)
+                .background(LEDWell(corner: 6))
+        }
+        .buttonStyle(.plain)
+        .helpTap(.padsScale)
+    }
+}
+
 struct PadsView: View {
     @Environment(MIDIEngine.self) private var midi
     @Environment(LiveController.self) private var live
@@ -38,8 +120,15 @@ struct PadsView: View {
     private var narrow: Bool { hSizeClass == .compact || vSizeClass == .compact }
 
     /// Bank LED text — doubles as the MIDI Learn prompter while learning.
+    /// Note names go through the scale mapping so the range shown is the
+    /// range the pads actually play.
     private var bankLEDLabel: String {
-        guard learnMode else { return NoteNames.name(baseNote) + "–" + NoteNames.name(topNote) }
+        guard learnMode else {
+            let store = ScaleStore.shared
+            let last = bank * 16 + (padCount == 32 ? 31 : 15)
+            return NoteNames.name(store.padNote(bank * 16)) + "–"
+                + NoteNames.name(store.padNote(last))
+        }
         if let armed = learnArmed { return "HIT → " + NoteNames.name(armed) }
         return "TAP A PAD"
     }
@@ -78,7 +167,15 @@ struct PadsView: View {
         midi.learnCapture = { controllerNote in
             midi.assignPad(controller: controllerNote, to: target)
             Haptics.pad(intensity: 0.6)
-            learnArmed = target + 1 <= topNote ? target + 1 : nil
+            // Advance along the grid's MAPPED notes — under in-key layout
+            // adjacent pads are scale degrees apart, not semitones, so a
+            // chromatic +1 would arm notes no visible pad plays.
+            let store = ScaleStore.shared
+            let visible = padCount == 32 ? 32 : 16
+            let idx = (0..<visible).first { store.padNote(bank * 16 + $0) == target }
+            learnArmed = idx.flatMap { i in
+                i + 1 < visible ? store.padNote(bank * 16 + i + 1) : nil
+            }
         }
     }
 
@@ -108,7 +205,9 @@ struct PadsView: View {
                 .frame(width: narrow ? 92 : 116, height: 32)
                 .background(LEDWell(corner: 6))
                 .helpTap(.padsBank)
-            Button { if baseNote + 16 + (padCount == 32 ? 31 : 15) <= 127 { bank += 1 } } label: {
+            Button {
+                if ScaleStore.shared.bankFits(bank + 1, padCount: padCount) { bank += 1 }
+            } label: {
                 Image(systemName: "chevron.right")
                     .font(.caption.bold())
                     .frame(width: 34, height: 32)
@@ -155,12 +254,16 @@ struct PadsView: View {
         Group {
             if hSizeClass == .compact {
                 VStack(spacing: 8) {
+                    // No ScaleMenu here: this row is at its width budget
+                    // on 390pt phones (verified crushing the 16/32 toggle
+                    // to a blank keycap) — it rides the Repeat row below.
                     HStack { bankControls; Spacer(); SelectedTrackBadge() }
                     HStack(spacing: 8) { velocityEditor }
                     HStack(spacing: 8) {
                         ArpControlCluster(label: "Repeat", style: .repeatAll)
                         if !chordMode { learnButton }
                         Spacer()
+                        ScaleMenu()
                         // Landscape has the width to share this row; a
                         // fourth row there would crush the grid instead.
                         if !chordMode && vSizeClass == .compact {
@@ -195,6 +298,7 @@ struct PadsView: View {
                         learnButton
                     }
                     Spacer()
+                    ScaleMenu()
                     velocityEditor
                 }
             }
@@ -224,10 +328,10 @@ struct PadsView: View {
         }
         .padding(.top, 12)
         .background(Color.clear)
-        .onChange(of: bank) { _, _ in editNote = baseNote }
+        .onChange(of: bank) { _, _ in editNote = ScaleStore.shared.padNote(bank * 16) }
         .onChange(of: padCount) { _, _ in
             // Keep the top pad within MIDI range when expanding to 32
-            if baseNote + (padCount == 32 ? 31 : 15) > 127 { padCount = 16 }
+            if !ScaleStore.shared.bankFits(bank, padCount: padCount) { padCount = 16 }
         }
         .onChange(of: chordMode) { _, _ in
             learnMode = false            // learn is a drum-grid concept
@@ -294,6 +398,8 @@ struct PadsView: View {
         VStack(alignment: .leading, spacing: 12) {
             MicroLabel("Track")
             SelectedTrackBadge()
+            MicroLabel("Scale")
+            ScaleMenu()
             MicroLabel("Velocity")
             VStack(spacing: 10) {
                 LEDText("\(Int(chordMode ? velocity : editVelocity.wrappedValue))",
@@ -337,7 +443,9 @@ struct PadsView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 32)
                         .background(LEDWell(corner: 6))
-                    Button { if baseNote + 16 + (padCount == 32 ? 31 : 15) <= 127 { bank += 1 } } label: {
+                    Button {
+                        if ScaleStore.shared.bankFits(bank + 1, padCount: padCount) { bank += 1 }
+                    } label: {
                         Image(systemName: "chevron.right")
                             .font(.caption.bold())
                             .frame(width: 34, height: 32)
@@ -396,8 +504,11 @@ struct PadsView: View {
                         ForEach(0..<16, id: \.self) { i in
                             // Rows top-to-bottom but pads numbered bottom-left like
                             // an MPC: the bottom row holds the lowest notes.
+                            // The scale store maps the pad's chromatic index to
+                            // its note — identity unless in-key layout is on.
                             let row = 3 - i / 4
-                            let note = min(baseNote + half * 16 + row * 4 + (i % 4), 127)
+                            let note = ScaleStore.shared.padNote(
+                                bank * 16 + half * 16 + row * 4 + (i % 4))
                             PadButton(note: note, sampleName: padNames[note],
                                       instrumentName: padNames.isEmpty ? live.activeInstrumentName : nil,
                                       icon: PadIconStore.shared.resolve(
@@ -412,6 +523,19 @@ struct PadsView: View {
                                       size: side,
                                       onLearnTap: { learnArmed = note }) {
                                 editNote = note
+                            }
+                            // Chromatic mode with scale lock on: dim the
+                            // out-of-scale pads; mark every root.
+                            .opacity(!ScaleStore.shared.inKey
+                                     && !ScaleStore.shared.inScale(note) ? 0.45 : 1)
+                            .overlay(alignment: .topLeading) {
+                                if ScaleStore.shared.isRoot(note) {
+                                    Circle()
+                                        .fill(Color.wvuGold)
+                                        .frame(width: 5, height: 5)
+                                        .padding(4)
+                                        .allowsHitTesting(false)
+                                }
                             }
                         }
                     }

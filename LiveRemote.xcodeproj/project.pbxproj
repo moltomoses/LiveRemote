@@ -31,6 +31,7 @@
 		C3F73FE2AA56F583E40EB160 /* LiveController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA728AEE081D2970CE24158 /* LiveController.swift */; };
 		C4C33E8CD9CDBD9687BAF126 /* ConnectionStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB3E2FEEB71751BBBDAD74D2 /* ConnectionStatus.swift */; };
 		D19B98EFCDB9687948F934EE /* SequencerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9E218E29371780A178FD67E /* SequencerEngine.swift */; };
+		7E4F0A11C3D5E6F708192A3E /* Scale.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E4F0A11C3D5E6F708192A3D /* Scale.swift */; };
 		DCBDA64CE9FC55103AEA8A10 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = DECB20B0DDF7805995E8FD79 /* Haptics.swift */; };
 		F0AC058B915F88EFEF9DAB60 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE3B482FC74DE01E5D203D83 /* ContentView.swift */; };
 		F50EADB9FEE3AC972E5642CB /* SessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E78A5E5505014C105953B744 /* SessionView.swift */; };
@@ -55,6 +56,7 @@
 		C586CCAD6E7B2C5F072EFF24 /* OSCMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSCMessage.swift; sourceTree = "<group>"; };
 		C5A3C2F3DC3D5A173470950B /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
 		C9E218E29371780A178FD67E /* SequencerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerEngine.swift; sourceTree = "<group>"; };
+		7E4F0A11C3D5E6F708192A3D /* Scale.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scale.swift; sourceTree = "<group>"; };
 		CAFC203947DF41AE27A48FA5 /* Hardware.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hardware.swift; sourceTree = "<group>"; };
 		CB3E2FEEB71751BBBDAD74D2 /* ConnectionStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionStatus.swift; sourceTree = "<group>"; };
 		DAB225B8EE8B6FC0BDAD0C2A /* ArpControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArpControls.swift; sourceTree = "<group>"; };
@@ -135,6 +137,7 @@
 				C586CCAD6E7B2C5F072EFF24 /* OSCMessage.swift */,
 				B7D02C22BA70E9D5EA641597 /* PadIcons.swift */,
 				C9E218E29371780A178FD67E /* SequencerEngine.swift */,
+				7E4F0A11C3D5E6F708192A3D /* Scale.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -231,6 +234,7 @@
 				2235556FEA16AB365F75F286 /* PadIcons.swift in Sources */,
 				2D0237F03E8E465BC546C35C /* PadsView.swift in Sources */,
 				D19B98EFCDB9687948F934EE /* SequencerEngine.swift in Sources */,
+				7E4F0A11C3D5E6F708192A3E /* Scale.swift in Sources */,
 				AF52EDE15971768C38432FD8 /* SequencerView.swift in Sources */,
 				7E4F0A11C3D5E6F708192A3C /* PerformView.swift in Sources */,
 				F50EADB9FEE3AC972E5642CB /* SessionView.swift in Sources */,

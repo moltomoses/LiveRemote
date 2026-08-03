@@ -26,8 +26,8 @@ struct SequencerView: View {
             let slot = seq.selectedLane - SequencerEngine.chordLaneBase
             return chords.indices.contains(slot) ? (chords[slot]?.name ?? "Chord \(slot + 1)") : "Chord \(slot + 1)"
         }
-        return live.activeDrumPads[baseNote + seq.selectedLane]
-            ?? NoteNames.name(baseNote + seq.selectedLane)
+        let note = ScaleStore.shared.padNote(bank * 16 + seq.selectedLane)
+        return live.activeDrumPads[note] ?? NoteNames.name(note)
     }
 
     private func printPattern(to track: Int) {
@@ -259,11 +259,15 @@ struct SequencerView: View {
                         .frame(width: narrow ? 32 : 44, height: 28)
                         .background(KeycapSurface(corner: 6))
                 }
-                LEDText(NoteNames.name(baseNote) + " – " + NoteNames.name(topNote), size: 12)
+                LEDText(NoteNames.name(ScaleStore.shared.padNote(bank * 16)) + " – "
+                        + NoteNames.name(ScaleStore.shared.padNote(
+                            bank * 16 + (padCount == 32 ? 31 : 15))), size: 12)
                     .minimumScaleFactor(0.7)
                     .frame(width: narrow ? 100 : 116, height: 28)
                     .background(LEDWell(corner: 6))
-                Button { if baseNote + 16 + (padCount == 32 ? 31 : 15) <= 127 { bank += 1 } } label: {
+                Button {
+                    if ScaleStore.shared.bankFits(bank + 1, padCount: padCount) { bank += 1 }
+                } label: {
                     Image(systemName: "chevron.right")
                         .font(.caption.bold())
                         .foregroundStyle(.primary.opacity(0.7))
@@ -290,7 +294,7 @@ struct SequencerView: View {
         }
         .onChange(of: bank) { _, _ in
             // Keep the top pads within MIDI range after a bank change
-            if baseNote + (padCount == 32 ? 31 : 15) > 127 {
+            if !ScaleStore.shared.bankFits(bank, padCount: padCount) {
                 padCount = 16
             }
         }
@@ -366,7 +370,7 @@ struct SequencerView: View {
                         ForEach(0..<16, id: \.self) { i in
                             let row = 3 - i / 4
                             let lane = half * 16 + row * 4 + (i % 4)
-                            let note = min(baseNote + lane, 127)
+                            let note = ScaleStore.shared.padNote(bank * 16 + lane)
                             SeqPadButton(lane: lane, note: note,
                                          sampleName: padNames[note],
                                          icon: PadIconStore.shared.resolve(
@@ -375,6 +379,19 @@ struct SequencerView: View {
                                              hasDrumRack: !padNames.isEmpty),
                                          side: side,
                                          velocity: UInt8(max(1, min(velocities[note] ?? Int(velocity), 127))))
+                                // Scale lock: same dim/root treatment as
+                                // the Pads tab, same mapping.
+                                .opacity(!ScaleStore.shared.inKey
+                                         && !ScaleStore.shared.inScale(note) ? 0.45 : 1)
+                                .overlay(alignment: .topLeading) {
+                                    if ScaleStore.shared.isRoot(note) {
+                                        Circle()
+                                            .fill(Color.wvuGold)
+                                            .frame(width: 5, height: 5)
+                                            .padding(4)
+                                            .allowsHitTesting(false)
+                                    }
+                                }
                         }
                     }
                     .frame(width: gridWidth)

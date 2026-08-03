@@ -21,6 +21,9 @@ struct LiveRemoteApp: App {
                     seq.tempo = { [weak live = live] in live?.tempo ?? 120 }
                     arp.midi = midi
                     arp.tempo = { [weak live = live] in live?.tempo ?? 120 }
+                    // Scale/root/in-key changes retune the sequencer's
+                    // lane→note mapping on the clock queue.
+                    ScaleStore.shared.onChange = { seq.refreshScale() }
                 }
         }
         .onChange(of: live.resolvedSelectedTrack, initial: true) { _, track in

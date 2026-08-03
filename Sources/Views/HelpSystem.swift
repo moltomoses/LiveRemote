@@ -182,6 +182,9 @@ struct HelpInfo: Equatable {
     static let trackBadge = HelpInfo(title: "Selected Track",
                                      tap: "The track everything on this tab plays into — Live's selection, mirrored. Tap to switch tracks without leaving the tab.")
 
+    static let padsScale = HelpInfo(title: "Scale Lock",
+                                    tap: "Pick a root and scale: out-of-scale pads dim and roots get a gold dot. In-Key Layout goes further, Push-style — every pad becomes a scale degree, so nothing you play is ever wrong. The Seq lanes and printed clips follow the same mapping; changing root or scale retunes melodic patterns live.")
+
     // MARK: Perform
 
     static let performTracks = HelpInfo(title: "Perform Target",
