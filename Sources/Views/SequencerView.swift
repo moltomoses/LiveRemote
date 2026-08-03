@@ -48,6 +48,18 @@ struct SequencerView: View {
         }
     }
 
+    private func swingButton(_ label: String, _ value: Double) -> some View {
+        Button {
+            seq.setSwing(value)
+        } label: {
+            if abs(seq.swing - value) < 0.5 {
+                Label(label, systemImage: "checkmark")
+            } else {
+                Text(label)
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: vSizeClass == .compact ? 6 : 12) {
             controls
@@ -159,6 +171,15 @@ struct SequencerView: View {
                     gateButton("8 steps (2 beats)", 8)
                     gateButton("16 steps (4 beats)", 16)
                 }
+                // Global — delays every odd 16th at playback and in the
+                // printed clip; the grid stays straight underneath.
+                Section("Swing — all lanes") {
+                    swingButton("Straight (50%)", 50)
+                    swingButton("Subtle (54%)", 54)
+                    swingButton("Classic (58%)", 58)
+                    swingButton("Heavy (62%)", 62)
+                    swingButton("Triplet (67%)", 66.7)
+                }
             } label: {
                 Image(systemName: "stopwatch")
                     .frame(width: narrow ? 34 : 38, height: 36)
@@ -202,9 +223,33 @@ struct SequencerView: View {
                         seq.fillLane(seq.selectedLane, hits: [0, 3, 6, 10, 12], cycle: 16)
                     }
                 }
+                Section("Euclidean") {
+                    Button("3 over 8 (tresillo)") {
+                        seq.fillLaneEuclidean(seq.selectedLane, hits: 3, cycle: 8)
+                    }
+                    // The canonical cinquillo figure, not Bresenham's E(5,8)
+                    // rotation — same necklace, different downbeat feel.
+                    Button("Cinquillo (5 over 8)") {
+                        seq.fillLane(seq.selectedLane, hits: [0, 2, 3, 5, 6], cycle: 8)
+                    }
+                    Button("5 over 16") {
+                        seq.fillLaneEuclidean(seq.selectedLane, hits: 5, cycle: 16)
+                    }
+                    Button("7 over 16") {
+                        seq.fillLaneEuclidean(seq.selectedLane, hits: 7, cycle: 16)
+                    }
+                    Button("9 over 16") {
+                        seq.fillLaneEuclidean(seq.selectedLane, hits: 9, cycle: 16)
+                    }
+                }
                 Section("Random") {
                     Button("Random 25%") { seq.fillLaneRandom(seq.selectedLane, density: 0.25) }
                     Button("Random 50%") { seq.fillLaneRandom(seq.selectedLane, density: 0.5) }
+                }
+                Section("Mutate lane") {
+                    Button("Subtle (5%)") { seq.mutateLane(seq.selectedLane, strength: 0.05) }
+                    Button("Medium (12%)") { seq.mutateLane(seq.selectedLane, strength: 0.12) }
+                    Button("Heavy (25%)") { seq.mutateLane(seq.selectedLane, strength: 0.25) }
                 }
             } label: {
                 Image(systemName: "wand.and.stars")

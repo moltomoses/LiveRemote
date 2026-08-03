@@ -131,10 +131,10 @@ struct HelpInfo: Equatable {
     static let seqPrint = HelpInfo(title: "Print to Clip",
                                    tap: "Writes the pattern into a session clip on the selected track.",
                                    hold: "Hold: pick the target track.")
-    static let seqGate = HelpInfo(title: "Gate Length",
-                                  tap: "How long each step's note holds on this lane — from a 50 ms stab to 4 beats.")
+    static let seqGate = HelpInfo(title: "Gate & Swing",
+                                  tap: "How long each step's note holds on this lane — from a 50 ms stab to 4 beats. Swing below it is global: it delays every odd 16th, from subtle shuffle to full triplet, in playback and printed clips alike.")
     static let seqFills = HelpInfo(title: "Fills",
-                                   tap: "Stamps a rhythm preset onto the selected lane — hats, claves, breaks, random fills.")
+                                   tap: "Stamps a rhythm onto the selected lane — hats, claves, breaks, euclidean spreads, random fills. Mutate flips a few steps at the chosen strength to evolve the groove; every action is one undo.")
     static let seqClear = HelpInfo(title: "Clear",
                                    tap: "Clears the selected lane, or the whole pattern.")
     static let seqGrid = HelpInfo(title: "Step Grid",

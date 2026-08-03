@@ -107,6 +107,36 @@ final class SequencerEngine {
         return v == 0 ? 0.25 : v
     }
 
+    // MARK: - Swing
+
+    /// Swing as a percentage of the 16th-note pair: 50 = straight,
+    /// 58 = classic MPC-ish shuffle, 66.7 ≈ full triplet feel. Odd 16ths
+    /// are delayed by (swing − 50)/50 of a step at playback and in the
+    /// clip export. Write through setSwing — the property must never be
+    /// reassigned inside its own didSet: under @Observable that recurses
+    /// (the macro's computed accessors re-enter observers on
+    /// self-assignment; verified stack overflow).
+    var swing: Double = {
+        let v = UserDefaults.standard.double(forKey: "seqSwing")
+        return v == 0 ? 50 : min(max(v, 50), 75)
+    }() {
+        didSet {
+            UserDefaults.standard.set(swing, forKey: "seqSwing")
+            syncPlayback()
+        }
+    }
+
+    /// Clamped entry point for the UI.
+    func setSwing(_ value: Double) {
+        swing = min(max(value, 50), 75)
+    }
+    private var playbackSwing: Double = 50
+
+    /// The delay (in steps) a swung off-16th receives.
+    private static func swingOffset(_ swing: Double) -> Double {
+        (swing - 50) / 50
+    }
+
     /// Note on/off with overlap tracking (queue-confined): when a long gate
     /// overlaps a retrigger of the same pitch, the note-off only fires once
     /// the last overlapping hit expires — legato instead of a chopped tail.
@@ -243,6 +273,28 @@ final class SequencerEngine {
         syncPlayback()
     }
 
+    /// Euclidean fill: `hits` onsets spread as evenly as possible over a
+    /// `cycle`-step loop (E(3,8) = tresillo, E(5,16) covers a bossa feel).
+    /// Bresenham formulation — an onset wherever the accumulator wraps —
+    /// which yields the same necklaces as Bjorklund's algorithm.
+    func fillLaneEuclidean(_ lane: Int, hits: Int, cycle: Int) {
+        let k = min(max(hits, 0), cycle)
+        guard k > 0, cycle > 0 else { clearLane(lane); return }
+        let offsets = (0..<cycle).filter { ($0 * k) % cycle < k }
+        fillLane(lane, hits: offsets, cycle: cycle)
+    }
+
+    /// Mutates the lane in place: each of the 64 steps flips with
+    /// probability `strength` — small values nudge the groove sideways,
+    /// large ones churn it. A fresh roll every call; one undo step each.
+    func mutateLane(_ lane: Int, strength: Double) {
+        recordUndoSnapshot()
+        pattern[lane] = pattern[lane].map {
+            Double.random(in: 0..<1) < strength ? !$0 : $0
+        }
+        syncPlayback()
+    }
+
     func clearLane(_ lane: Int) {
         recordUndoSnapshot()
         pattern[lane] = Array(repeating: false, count: Self.maxSteps)
@@ -271,6 +323,18 @@ final class SequencerEngine {
     /// velocity) in beats, for printing the pattern into a session clip.
     func exportNotes() -> [(pitch: Int, start: Float, duration: Float, velocity: Int)] {
         var notes: [(pitch: Int, start: Float, duration: Float, velocity: Int)] = []
+        // Mirror playback's swing into the printed clip: odd 16ths late by
+        // the swung fraction of a step (0.25 beats), and shortened by the
+        // same amount — matching tick() — so consecutive gate-1 notes abut
+        // instead of overlapping and the last swung note stays inside the
+        // clip's loop length.
+        let swingBeats = Float(Self.swingOffset(swing) * 0.25)
+        func start(_ step: Int) -> Float {
+            Float(step) * 0.25 + (step % 2 == 1 ? swingBeats : 0)
+        }
+        func swung(_ step: Int, _ nominal: Float) -> Float {
+            step % 2 == 1 ? max(0.0125, nominal - swingBeats) : nominal
+        }
         for lane in 0..<Self.lanes {
             let g = gate(forLane: lane)
             let duration = g <= 0 ? Float(0.25) : Float(0.25 * g)   // beats
@@ -279,8 +343,8 @@ final class SequencerEngine {
                 let vel = Int(PadVelocities.velocity(for: pitch, fallback: Int(velocity)))
                 for step in 0..<stepCount where pattern[lane][step] {
                     notes.append((pitch: pitch,
-                                  start: Float(step) * 0.25,
-                                  duration: duration,
+                                  start: start(step),
+                                  duration: swung(step, duration),
                                   velocity: vel))
                 }
             } else if let chord = chord(forLane: lane) {
@@ -288,8 +352,8 @@ final class SequencerEngine {
                 for step in 0..<stepCount where pattern[lane][step] {
                     for pitch in chord.notes where pitch <= 127 {
                         notes.append((pitch: pitch,
-                                      start: Float(step) * 0.25,
-                                      duration: duration,
+                                      start: start(step),
+                                      duration: swung(step, duration),
                                       velocity: vel))
                     }
                 }
@@ -343,11 +407,13 @@ final class SequencerEngine {
         let count = stepCount
         let chords = chordBank
         let gates = laneGates
+        let sw = swing
         queue.async { [weak self] in
             self?.playbackPattern = snapshot
             self?.playbackStepCount = count
             self?.playbackChords = chords
             self?.playbackGates = gates
+            self?.playbackSwing = sw
         }
     }
 
@@ -364,7 +430,12 @@ final class SequencerEngine {
         // RTP-MIDI honours the timestamp on the Mac, absorbing arrival jitter.
         let look = lookahead
         let lookNanos = UInt64(look * 1_000_000_000)
+        // Swing delays the odd 16ths; the stamp moves, the deadline chain
+        // doesn't — the grid stays straight underneath.
+        let swingDelay = step % 2 == 1
+            ? interval * Self.swingOffset(playbackSwing) : 0
         let baseNanos = nextDeadline.uptimeNanoseconds + lookNanos
+            + UInt64(max(swingDelay, 0) * 1_000_000_000)
         let stepHost = midi?.hostTime(uptimeNanos: baseNanos) ?? 0
 
         // Collect every voice the step fires, then send all note-ons in one
@@ -373,8 +444,12 @@ final class SequencerEngine {
         for lane in 0..<Self.lanes where playbackPattern.indices.contains(lane) && playbackPattern[lane][step] {
             let g = playbackGates[lane] ?? (lane >= Self.chordLaneBase ? 1 : 0)
             // Gate in steps; just shy of the nominal length so back-to-back
-            // steps re-articulate. 0 = fixed 50 ms drum stab.
-            let duration = g <= 0 ? 0.05 : interval * g * 0.95
+            // steps re-articulate. 0 = fixed 50 ms drum stab. A swung step
+            // gives its swing delay back, or its off (stamped from the
+            // swung onset) would land after the next unswung step's on and
+            // chop it.
+            let duration = g <= 0 ? 0.05
+                : max(0.05, interval * g * 0.95 - swingDelay)
             let offHost = midi?.hostTime(uptimeNanos: baseNanos + UInt64(duration * 1_000_000_000)) ?? 0
             if lane < Self.chordLaneBase {
                 let note = UInt8(min(base + lane, 127))
@@ -393,9 +468,9 @@ final class SequencerEngine {
         }
         midi?.noteOnBatch(fired, at: stepHost)
 
-        // Delay the playhead highlight by the same lookahead so it lines up
-        // with what's actually heard.
-        DispatchQueue.main.asyncAfter(deadline: .now() + look) { [weak self] in
+        // Delay the playhead highlight by the same lookahead (plus the
+        // step's swing delay) so it lines up with what's actually heard.
+        DispatchQueue.main.asyncAfter(deadline: .now() + look + max(swingDelay, 0)) { [weak self] in
             guard let self, self.isPlaying else { return }
             self.currentStep = step
         }
