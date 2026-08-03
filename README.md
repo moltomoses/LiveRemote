@@ -7,6 +7,12 @@ A personal iPhone/iPad remote for Ableton Live — drum pads, piano keys, sessio
 
 - **Pads & Keys** send MIDI over Apple Network MIDI (built into iOS/macOS).
   Ableton sees the device as a normal MIDI keyboard ("Network Session 1").
+  Each mixer strip's CH chip designates a MIDI channel for its track: while
+  that track is selected, pads/keys/sequencer/arp — and any forwarded
+  hardware controller — send on that channel (set the track's MIDI From to
+  the matching channel in Live). No designation = app controls send on
+  channel 1 and hardware input passes through on the controller's own
+  channel.
 - **Transport / Mixer / Session** talk to the [AbletonOSC](https://github.com/ideoforms/AbletonOSC)
   Remote Script over Wi-Fi (UDP ports 11000/11001), with two-way state sync
   (track names, colors, volumes, play state, tempo, clips).
@@ -21,6 +27,9 @@ AbletonOSC is installed in THREE places — the copy Live actually loads is
 3. `ThirdParty/AbletonOSC` in this repo (reference copy)
 
 Keep all three in sync when editing. The vendored copy diverges from upstream:
+`browser.py` adds `/live/browser/search` (case-insensitive name search across
+the whole library — a breadth-first walk bounded by results/nodes/depth and a
+1.5 s wall-clock budget, replying in `/live/browser/search_result` chunks),
 `track.py` adds `/live/track/get/drum_pads` (drum rack sample names),
 `handler.py` fixes a reload bug (a listener-clear KeyError used to abort
 `/live/api/reload` halfway, leaving the OSC server with no handlers until the

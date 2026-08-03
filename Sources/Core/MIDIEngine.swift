@@ -51,6 +51,28 @@ final class MIDIEngine {
         }
     }
 
+    // MARK: Output channel routing
+
+    /// Per-track MIDI channel designations (0-based), keyed by the track's
+    /// index in Live. Set from the mixer strips; persisted. Main-thread
+    /// only — the play paths read the resolved mirror below instead.
+    private var trackChannelStorage: [Int: UInt8] = [:]
+    /// The designated channel for the currently selected track, resolved
+    /// ahead of time so the play paths (main thread, sequencer/arp queues,
+    /// CoreMIDI's receive thread) just read it under `mapLock`. nil = no
+    /// designation: app controls send on channel 1 and hardware input
+    /// passes through on the controller's own channel.
+    @ObservationIgnored private var designatedChannelStorage: UInt8?
+    /// The channel notes currently go out on (1-based, for UI badges);
+    /// nil = the selected track has no designation.
+    var currentChannel: Int?
+    /// The resolved selected track — LiveRemoteApp mirrors
+    /// LiveController.resolvedSelectedTrack here so the engine follows
+    /// selection without a reference back into the controller.
+    var activeTrack: Int = -1 {
+        didSet { if activeTrack != oldValue { recomputeChannel() } }
+    }
+
     private var inPort = MIDIPortRef()
     private var connectedSourceIDs: Set<MIDIUniqueID> = []
     /// Guards padMapStorage and the chord-trigger tables: written on the main
@@ -64,10 +86,11 @@ final class MIDIEngine {
     /// Slot → the notes it fires. Cached from the chord bank so the receive
     /// thread never decodes UserDefaults in the play path.
     private var chordNotesStorage: [Int: [UInt8]] = [:]
-    /// What each held trigger actually sounded. The note-off releases THIS,
-    /// not the current bank contents — editing a chord mid-hold would
-    /// otherwise strand whatever notes the edit removed.
-    private var heldChordNotes: [UInt8: [UInt8]] = [:]
+    /// What each held trigger actually sounded, and on which channel. The
+    /// note-off releases THIS, not the current bank contents — editing a
+    /// chord (or switching the designated channel) mid-hold would otherwise
+    /// strand whatever the press sounded.
+    private var heldChordNotes: [UInt8: (channel: UInt8, notes: [UInt8])] = [:]
     /// How many held triggers are sounding each note. Two chords sharing a
     /// note must not cut each other off when the first one is released.
     private var chordNoteRefs: [UInt8: Int] = [:]
@@ -83,6 +106,7 @@ final class MIDIEngine {
         padMapCount = padMapStorage.count
         chordTriggerStorage = Self.loadChordTriggers()
         chordTriggerCount = chordTriggerStorage.count
+        trackChannelStorage = Self.loadTrackChannels()
         cacheChordNotes(ChordBank.load())
         // Input port for hardware controllers. Protocol 1.0 to match the out
         // port — the UMP words parse the same in both directions.
@@ -126,25 +150,34 @@ final class MIDIEngine {
 
     // MARK: - Sending
 
-    func noteOn(_ note: UInt8, velocity: UInt8, channel: UInt8 = 0) {
-        sendChannelVoice(status: 0x90 | (channel & 0x0F), data1: note, data2: velocity)
+    /// The channel a send goes out on when the caller didn't pick one:
+    /// the selected track's mixer designation, else channel 1.
+    private var resolvedChannel: UInt8 {
+        mapLock.lock(); defer { mapLock.unlock() }
+        return designatedChannelStorage ?? 0
+    }
+
+    func noteOn(_ note: UInt8, velocity: UInt8, channel: UInt8? = nil) {
+        let ch = channel ?? resolvedChannel
+        sendChannelVoice(status: 0x90 | (ch & 0x0F), data1: note, data2: velocity)
     }
 
     /// `at` is a CoreMIDI host timestamp (mach ticks); 0 means deliver now.
     /// A future timestamp lets RTP-MIDI schedule the off on the receiver,
     /// absorbing Wi-Fi delivery jitter.
-    func noteOff(_ note: UInt8, channel: UInt8 = 0, at hostTime: MIDITimeStamp = 0) {
-        sendChannelVoice(status: 0x80 | (channel & 0x0F), data1: note, data2: 0, at: hostTime)
+    func noteOff(_ note: UInt8, channel: UInt8? = nil, at hostTime: MIDITimeStamp = 0) {
+        let ch = channel ?? resolvedChannel
+        sendChannelVoice(status: 0x80 | (ch & 0x0F), data1: note, data2: 0, at: hostTime)
     }
 
     /// Sends several note-ons in a single packet so simultaneous hits (a
     /// drum step's kick+snare+hat, or a chord) leave together with no
     /// per-packet skew. `at` is a host timestamp (0 = now); a future value
     /// schedules precise playback regardless of arrival jitter.
-    func noteOnBatch(_ notes: [(note: UInt8, velocity: UInt8)], channel: UInt8 = 0,
+    func noteOnBatch(_ notes: [(note: UInt8, velocity: UInt8)], channel: UInt8? = nil,
                      at hostTime: MIDITimeStamp = 0) {
         guard !notes.isEmpty else { return }
-        let status = 0x90 | (channel & 0x0F)
+        let status = 0x90 | ((channel ?? resolvedChannel) & 0x0F)
         let words = notes.map { n -> UInt32 in
             0x2000_0000
                 | (UInt32(status) << 16)
@@ -163,8 +196,9 @@ final class MIDIEngine {
         return ns * denom / numer
     }
 
-    func controlChange(_ controller: UInt8, value: UInt8, channel: UInt8 = 0) {
-        sendChannelVoice(status: 0xB0 | (channel & 0x0F), data1: controller, data2: value)
+    func controlChange(_ controller: UInt8, value: UInt8, channel: UInt8? = nil) {
+        let ch = channel ?? resolvedChannel
+        sendChannelVoice(status: 0xB0 | (ch & 0x0F), data1: controller, data2: value)
     }
 
     /// MIDI panic: silence anything still sounding on every channel
@@ -191,6 +225,54 @@ final class MIDIEngine {
         for channel: UInt8 in 0..<16 {
             sendChannelVoice(status: 0xB0 | channel, data1: 120, data2: 0, at: chase)
             sendChannelVoice(status: 0xB0 | channel, data1: 123, data2: 0, at: chase)
+        }
+    }
+
+    // MARK: - Mixer channel designation
+
+    /// The designated channel for a track (1-based for display); nil = none.
+    func channel(forTrack track: Int) -> Int? {
+        mapLock.lock(); defer { mapLock.unlock() }
+        return trackChannelStorage[track].map { Int($0) + 1 }
+    }
+
+    /// Designates the MIDI channel (1-based; nil clears) that notes target
+    /// while `track` is the selected track.
+    func setChannel(_ channel: Int?, forTrack track: Int) {
+        mapLock.lock()
+        if let channel, (1...16).contains(channel) {
+            trackChannelStorage[track] = UInt8(channel - 1)
+        } else {
+            trackChannelStorage.removeValue(forKey: track)
+        }
+        let store = trackChannelStorage
+        mapLock.unlock()
+        Self.saveTrackChannels(store)
+        recomputeChannel()
+    }
+
+    /// Re-resolves the outgoing channel from the selected track's
+    /// designation. Anything still held across the switch gets an All Notes
+    /// Off where it's actually ringing — its note-off would otherwise go
+    /// out on the new channel and strand the note.
+    private func recomputeChannel() {
+        mapLock.lock()
+        let old = designatedChannelStorage
+        let designated = trackChannelStorage[activeTrack]
+        designatedChannelStorage = designated
+        mapLock.unlock()
+        currentChannel = designated.map { Int($0) + 1 }
+        guard old != designated else { return }
+        if let old {
+            // Everything (app controls + retargeted hardware) went out on
+            // the old designation — one All Notes Off covers it.
+            controlChange(123, value: 0, channel: old)
+        } else {
+            // Passthrough mode: app notes went to channel 1, but hardware
+            // notes kept the controller's own channel — sweep them all.
+            for channel: UInt8 in 0..<16 {
+                controlChange(123, value: 0, channel: channel)
+            }
         }
     }
 
@@ -376,6 +458,13 @@ final class MIDIEngine {
         }
     }
 
+    /// The channel hardware input is forwarded on: the mixer designation
+    /// when one is active, else the controller's own channel untouched.
+    private func forwardChannel(_ incoming: UInt8) -> UInt8 {
+        mapLock.lock(); defer { mapLock.unlock() }
+        return designatedChannelStorage ?? incoming
+    }
+
     private func handleInputWord(_ word: UInt32) {
         // UMP message type 2: MIDI 1.0 channel voice — everything a
         // controller sends that matters. Clock and active sensing drop here.
@@ -383,6 +472,10 @@ final class MIDIEngine {
         let status = UInt8((word >> 16) & 0xFF)
         let data1 = UInt8((word >> 8) & 0x7F)
         let data2 = UInt8(word & 0x7F)
+        // Retarget everything at the designated channel (when the mixer set
+        // one) so a hardware controller plays the same instrument as the
+        // on-screen keys, whatever channel it transmits on.
+        let outStatus = (status & 0xF0) | forwardChannel(status & 0x0F)
         switch status & 0xF0 {
         case 0x90 where data2 > 0:
             // Binding a chord trigger swallows the strike outright — no note
@@ -391,7 +484,7 @@ final class MIDIEngine {
                 DispatchQueue.main.async { self.chordLearnCapture?(Int(data1)) }
                 return
             }
-            if let notes = fireChordTrigger(data1, channel: status & 0x0F, velocity: data2) {
+            if let notes = fireChordTrigger(data1, channel: outStatus & 0x0F, velocity: data2) {
                 // The trigger note itself never reaches Live — you'd hear the
                 // key underneath the chord.
                 DispatchQueue.main.async {
@@ -400,26 +493,27 @@ final class MIDIEngine {
                 return
             }
             let note = mapped(data1)
-            sendChannelVoice(status: status, data1: note, data2: data2)
+            sendChannelVoice(status: outStatus, data1: note, data2: data2)
             DispatchQueue.main.async {
                 self.externallyActive.insert(Int(note))
                 self.learnCapture?(Int(data1))
             }
         case 0x80, 0x90:   // note off (including 0x90 at velocity 0)
             if chordLearnIsArmed { return }
-            if let released = releaseChordTrigger(data1, channel: status & 0x0F) {
+            if let released = releaseChordTrigger(data1) {
                 DispatchQueue.main.async {
                     for n in released { self.externallyActive.remove(Int(n)) }
                 }
                 return
             }
             let note = mapped(data1)
-            sendChannelVoice(status: status, data1: note, data2: data2)
+            sendChannelVoice(status: outStatus, data1: note, data2: data2)
             DispatchQueue.main.async { self.externallyActive.remove(Int(note)) }
         default:
-            // CC (sustain, mod), pitch bend, aftertouch, program — verbatim,
-            // so a keyboard controller's expression all reaches Live.
-            sendWords([word])
+            // CC (sustain, mod), pitch bend, aftertouch, program — through
+            // unchanged apart from the channel retarget, so a keyboard
+            // controller's expression all reaches Live.
+            sendChannelVoice(status: outStatus, data1: data1, data2: data2)
         }
     }
 
@@ -480,7 +574,7 @@ final class MIDIEngine {
         let stale = heldChordNotes[note]
         var toRelease: [UInt8] = []
         if let stale {
-            for n in stale {
+            for n in stale.notes {
                 let remaining = (chordNoteRefs[n] ?? 1) - 1
                 if remaining <= 0 {
                     chordNoteRefs.removeValue(forKey: n)
@@ -498,19 +592,21 @@ final class MIDIEngine {
             // rather than re-attacking and risking a note-off race.
             if refs == 0 { toSound.append((note: n, velocity: velocity)) }
         }
-        heldChordNotes[note] = notes
+        heldChordNotes[note] = (channel: channel, notes: notes)
         mapLock.unlock()
 
-        for n in toRelease where !notes.contains(n) { noteOff(n, channel: channel) }
+        for n in toRelease where !notes.contains(n) {
+            noteOff(n, channel: stale?.channel ?? channel)
+        }
         noteOnBatch(toSound, channel: channel)
         return notes
     }
 
-    /// Releases whatever `note`'s press sounded. Returns nil if it wasn't
-    /// holding a chord.
-    private func releaseChordTrigger(_ note: UInt8, channel: UInt8) -> [UInt8]? {
+    /// Releases whatever `note`'s press sounded, on the channel it sounded
+    /// on. Returns nil if it wasn't holding a chord.
+    private func releaseChordTrigger(_ note: UInt8) -> [UInt8]? {
         mapLock.lock()
-        guard let notes = heldChordNotes.removeValue(forKey: note) else {
+        guard let held = heldChordNotes.removeValue(forKey: note) else {
             // Still swallow the note-off if this key is a bound trigger —
             // a trigger note must never leak through to Live.
             let isTrigger = chordTriggerStorage[note] != nil
@@ -518,7 +614,7 @@ final class MIDIEngine {
             return isTrigger ? [] : nil
         }
         var toRelease: [UInt8] = []
-        for n in notes {
+        for n in held.notes {
             let remaining = (chordNoteRefs[n] ?? 1) - 1
             if remaining <= 0 {
                 chordNoteRefs.removeValue(forKey: n)
@@ -528,8 +624,8 @@ final class MIDIEngine {
             }
         }
         mapLock.unlock()
-        for n in toRelease { noteOff(n, channel: channel) }
-        return notes
+        for n in toRelease { noteOff(n, channel: held.channel) }
+        return held.notes
     }
 
     /// Binds a controller note to a chord pad. `slot` nil clears the binding.
@@ -610,6 +706,25 @@ final class MIDIEngine {
         var dict: [String: Int] = [:]
         for (note, slot) in map { dict[String(note)] = slot }
         UserDefaults.standard.set(dict, forKey: "midiChordTriggers")
+    }
+
+    private static func loadTrackChannels() -> [Int: UInt8] {
+        guard let dict = UserDefaults.standard.dictionary(forKey: "trackMidiChannels") as? [String: Int] else {
+            return [:]
+        }
+        var out: [Int: UInt8] = [:]
+        for (key, channel) in dict {
+            // Stored 1-based (human-readable in defaults); used 0-based.
+            guard let track = Int(key), (1...16).contains(channel) else { continue }
+            out[track] = UInt8(channel - 1)
+        }
+        return out
+    }
+
+    private static func saveTrackChannels(_ map: [Int: UInt8]) {
+        var dict: [String: Int] = [:]
+        for (track, channel) in map { dict[String(track)] = Int(channel) + 1 }
+        UserDefaults.standard.set(dict, forKey: "trackMidiChannels")
     }
 
     private static func loadPadMap() -> [UInt8: UInt8] {

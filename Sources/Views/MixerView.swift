@@ -80,18 +80,25 @@ private struct TrackStrip: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .onTapGesture { Haptics.tick(); live.selectTrack(track.id) }
 
-            // Pan — double-tap to recenter
+            // Pan — double-tap to recenter. The CH chip beside the label
+            // designates the MIDI channel this track's instrument listens
+            // on; selecting the track routes keys/pads/sequencer there.
             VStack(alignment: .leading, spacing: 5) {
-                MicroLabel("Pan")
+                HStack {
+                    MicroLabel("Pan")
+                    Spacer(minLength: 4)
+                    MidiChannelChip(track: track.id)
+                        .helpTap(.mixerMidiChannel)
+                }
                 PanSlider(
                     value: Binding(
                         get: { track.pan },
                         set: { live.setPan(track: track.id, $0) }
                     )
                 )
+                .helpTap(.mixerPan)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .helpTap(.mixerPan)
 
             // Fills all remaining strip height — the strip row itself is
             // pinned to the visible area, so this can't overflow the screen
@@ -127,6 +134,40 @@ private struct TrackStrip: View {
                 .strokeBorder(live.selectedTrack == track.id ? Color.wvuGold : .clear,
                               lineWidth: 2)
         )
+    }
+}
+
+/// LED chip designating the MIDI channel this track plays on. Tap for a
+/// 1–16 picker (Off clears). While the track is selected, everything the
+/// app sends — keys, pads, sequencer, arp, and forwarded hardware input —
+/// goes out on the designated channel; it lights gold to say so. "—"
+/// means no designation: channel 1, hardware input passed through as-is.
+private struct MidiChannelChip: View {
+    @Environment(LiveController.self) private var live
+    @Environment(MIDIEngine.self) private var midi
+    let track: Int
+
+    var body: some View {
+        let channel = midi.channel(forTrack: track)
+        let isRouting = channel != nil && live.resolvedSelectedTrack == track
+        Menu {
+            Picker("MIDI Channel", selection: Binding(
+                get: { channel ?? 0 },
+                set: { Haptics.tick(); midi.setChannel($0 == 0 ? nil : $0, forTrack: track) }
+            )) {
+                Text("Off").tag(0)
+                ForEach(1...16, id: \.self) { ch in
+                    Text("Channel \(ch)").tag(ch)
+                }
+            }
+        } label: {
+            LEDText(channel.map { "CH \($0)" } ?? "CH —",
+                    size: 9, weight: .bold, glow: isRouting, dim: channel == nil)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(LEDWell(corner: 4))
+        }
+        .buttonStyle(.plain)
     }
 }
 
