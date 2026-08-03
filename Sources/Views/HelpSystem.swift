@@ -165,6 +165,10 @@ struct HelpInfo: Equatable {
                                      tap: "Drag to set track volume. Double-tap to snap to unity — the marked line.")
     static let mixerMidiChannel = HelpInfo(title: "Input Routing",
                                            tap: "Live's MIDI From for this track, set right from the iPad: tap to pick the input port, channel, and monitor state. Picking a channel also routes the app's keys, pads, sequencer and any hardware controller to it while the track is selected, so the app and Live always match. ALL means the track hears every channel. On audio tracks this is Audio From.")
+    static let mixerOutRouting = HelpInfo(title: "Output Routing",
+                                          tap: "Where this track's output goes — Live's Audio To / MIDI To. Tap to pick the destination and channel: Main, external out, or another track's input. Destinations like Main have no channel chooser, same as Live.")
+    static let mixerSends = HelpInfo(title: "Sends",
+                                     tap: "Send levels into the return tracks — A is the first return, B the second. Drag to set, double-tap to zero.")
     static let mixerMSA = HelpInfo(title: "Mute · Solo · Arm",
                                    tap: "Per-track toggles, mirrored live from Live.")
     static let mixerDevices = HelpInfo(title: "Devices",

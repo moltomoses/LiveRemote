@@ -312,6 +312,7 @@ final class LiveController {
         osc.send("/live/song/get/midi_recording_quantization")
         osc.send("/live/song/get/num_tracks")
         osc.send("/live/song/get/num_scenes")
+        osc.send("/live/song/get/return_track_names")
         osc.send("/live/song/start_listen/is_playing")
         osc.send("/live/song/start_listen/tempo")
         osc.send("/live/song/start_listen/record_mode")
@@ -432,8 +433,9 @@ final class LiveController {
                 osc.send("/live/track/get/\(prop)", [.int(t)])
                 osc.send("/live/track/start_listen/\(prop)", [.int(t)])
             }
-            // Input routing summary for the mixer's routing button
+            // Routing summary for the mixer's IN/OUT buttons + send levels
             refreshInputRouting(track: i)
+            refreshSends(track: i)
             for s in 0..<sceneCount {
                 osc.send("/live/clip_slot/get/has_clip", [.int(t), .int(Int32(s))])
                 // Queued-launch flash, Launchpad-style: fires on the press
@@ -699,6 +701,14 @@ final class LiveController {
         var hasMidiInput = false
         /// True once the popover's full query has answered — gates the pickers.
         var detailLoaded = false
+        // Output side — Live's Audio To / MIDI To. "Main" and sends-only
+        // destinations report a single empty channel name; the UI hides
+        // the channel picker then, exactly like Live's second chooser.
+        var outputType = ""
+        var outputChannel = ""
+        var availableOutTypes: [String] = []
+        var availableOutChannels: [String] = []
+        var outDetailLoaded = false
     }
     var routing: [Int: RoutingState] = [:]
 
@@ -712,6 +722,57 @@ final class LiveController {
         osc.send("/live/track/get/input_routing_channel", [.int(t)])
         osc.send("/live/track/get/current_monitoring_state", [.int(t)])
         osc.send("/live/track/start_listen/current_monitoring_state", [.int(t)])
+        osc.send("/live/track/get/output_routing_type", [.int(t)])
+        osc.send("/live/track/get/output_routing_channel", [.int(t)])
+    }
+
+    /// Full query for the OUT popover: destination and channel lists.
+    func queryOutputRouting(track: Int) {
+        let t = Int32(track)
+        osc.send("/live/track/get/output_routing_type", [.int(t)])
+        osc.send("/live/track/get/output_routing_channel", [.int(t)])
+        osc.send("/live/track/get/available_output_routing_types", [.int(t)])
+        osc.send("/live/track/get/available_output_routing_channels", [.int(t)])
+    }
+
+    /// Sets the track's output destination (Live's "Audio To" / "MIDI To").
+    /// The channel list depends on the destination, so both re-query.
+    func setOutputRoutingType(track: Int, _ name: String) {
+        routing[track, default: RoutingState()].outputType = name
+        let t = Int32(track)
+        osc.send("/live/track/set/output_routing_type", [.int(t), .string(name)])
+        osc.send("/live/track/get/available_output_routing_channels", [.int(t)])
+        osc.send("/live/track/get/output_routing_channel", [.int(t)])
+    }
+
+    func setOutputRoutingChannel(track: Int, _ name: String) {
+        routing[track, default: RoutingState()].outputChannel = name
+        osc.send("/live/track/set/output_routing_channel",
+                 [.int(Int32(track)), .string(name)])
+    }
+
+    // MARK: - Sends
+
+    /// Return-track names in send order — Send A feeds returnNames[0].
+    /// Needs the vendored return_track_names endpoint; stays empty (sends
+    /// row hidden) on older script builds.
+    var returnNames: [String] = []
+    /// Per-track send levels, indexed like returnNames.
+    var sendValues: [Int: [Float]] = [:]
+
+    func refreshSends(track: Int) {
+        for s in 0..<returnNames.count {
+            osc.send("/live/track/get/send", [.int(Int32(track)), .int(Int32(s))])
+        }
+    }
+
+    func setSend(track: Int, send: Int, _ value: Float) {
+        var sends = sendValues[track] ?? []
+        while sends.count <= send { sends.append(0) }
+        sends[send] = value
+        sendValues[track] = sends
+        osc.send("/live/track/set/send",
+                 [.int(Int32(track)), .int(Int32(send)), .float(value)])
     }
 
     /// Full query for the routing popover: the port and channel lists too.
@@ -1102,8 +1163,9 @@ final class LiveController {
         case "/live/error":
             let text = args.first?.stringValue ?? "unknown error"
             // A pre-can_capture_midi script build reports our probe as an
-            // unknown address on every connect — not worth surfacing.
-            if !text.contains("can_capture_midi") {
+            // unknown address on every connect — not worth surfacing. Same
+            // for return_track_names: the sends row just stays hidden.
+            if !text.contains("can_capture_midi") && !text.contains("return_track_names") {
                 lastError = text
             }
             // Old script without the vendored fire_length: don't lose the
@@ -1292,6 +1354,37 @@ final class LiveController {
             var r = routing[t] ?? RoutingState()
             r.availableChannels = args.dropFirst().map { $0.stringValue }
             routing[t] = r
+        case "/live/track/get/output_routing_type":
+            guard let t = args.first?.intValue, args.count > 1 else { return }
+            var r = routing[t] ?? RoutingState()
+            r.outputType = args[1].stringValue
+            routing[t] = r
+        case "/live/track/get/output_routing_channel":
+            guard let t = args.first?.intValue, args.count > 1 else { return }
+            var r = routing[t] ?? RoutingState()
+            r.outputChannel = args[1].stringValue
+            routing[t] = r
+        case "/live/track/get/available_output_routing_types":
+            guard let t = args.first?.intValue else { return }
+            var r = routing[t] ?? RoutingState()
+            r.availableOutTypes = args.dropFirst().map { $0.stringValue }
+            r.outDetailLoaded = true
+            routing[t] = r
+        case "/live/track/get/available_output_routing_channels":
+            guard let t = args.first?.intValue else { return }
+            var r = routing[t] ?? RoutingState()
+            r.availableOutChannels = args.dropFirst().map { $0.stringValue }
+            routing[t] = r
+        case "/live/song/get/return_track_names":
+            returnNames = args.map { $0.stringValue }
+            for t in tracks.indices { refreshSends(track: t) }
+        case "/live/track/get/send":
+            guard args.count >= 3, let t = args[0].intValue,
+                  let s = args[1].intValue else { return }
+            var sends = sendValues[t] ?? []
+            while sends.count <= s { sends.append(0) }
+            sends[s] = args[2].floatValue ?? 0
+            sendValues[t] = sends
         case "/live/track/get/playing_slot_index":
             withTrack(args) { $0.playingSlotIndex = args[1].intValue ?? -1 }
             // Recording only ever happens in the playing slot: clear stale

@@ -139,6 +139,11 @@ class SongHandler(AbletonOSCHandler):
         #--------------------------------------------------------------------------------
         self.osc_server.add_handler("/live/song/get/num_tracks", lambda _: (len(self.song.tracks),))
 
+        # Return-track names, in send order: index 0 is Send A's target, and
+        # len() is how many sends every track's mixer_device carries.
+        self.osc_server.add_handler("/live/song/get/return_track_names",
+                                    lambda _: tuple(track.name for track in self.song.return_tracks))
+
         def song_get_track_names(params):
             if len(params) == 0:
                 track_index_min, track_index_max = 0, len(self.song.tracks)

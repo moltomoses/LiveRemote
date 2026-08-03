@@ -20,7 +20,11 @@ struct MixerView: View {
                         ScrollView(.horizontal) {
                             HStack(alignment: .center, spacing: 16) {
                                 ForEach(live.tracks) { track in
-                                    TrackStrip(track: track)
+                                    // Sends need vertical room; on squat
+                                    // layouts (iPhone landscape) they yield
+                                    // to the fader rather than clip it.
+                                    TrackStrip(track: track,
+                                               showSends: stripHeight >= 320)
                                 }
                             }
                             .padding(.horizontal)
@@ -64,6 +68,7 @@ struct MixerView: View {
 private struct TrackStrip: View {
     @Environment(LiveController.self) private var live
     let track: TrackState
+    let showSends: Bool
 
     var body: some View {
         VStack(spacing: 10) {
@@ -80,11 +85,15 @@ private struct TrackStrip: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .onTapGesture { Haptics.tick(); live.selectTrack(track.id) }
 
-            // Input routing: Live's MIDI From / Audio From for this track,
-            // set directly from the popover. On MIDI tracks the channel
-            // choice also drives the app's own send channel.
-            RoutingControl(track: track.id)
-                .helpTap(.mixerMidiChannel)
+            // Routing: Live's MIDI/Audio From and Audio/MIDI To, set from
+            // the popovers. On MIDI tracks the input channel choice also
+            // drives the app's own send channel.
+            HStack(spacing: 6) {
+                RoutingControl(track: track.id, direction: .input)
+                    .helpTap(.mixerMidiChannel)
+                RoutingControl(track: track.id, direction: .output)
+                    .helpTap(.mixerOutRouting)
+            }
 
             // Pan — double-tap to recenter
             VStack(alignment: .leading, spacing: 5) {
@@ -98,6 +107,28 @@ private struct TrackStrip: View {
                 .helpTap(.mixerPan)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Send levels into the return tracks (A, B, ...) — hidden when
+            // the set has no returns or the script predates the endpoint
+            if showSends, !live.returnNames.isEmpty {
+                VStack(spacing: 4) {
+                    ForEach(Array(live.returnNames.prefix(4).enumerated()),
+                            id: \.offset) { s, _ in
+                        HStack(spacing: 6) {
+                            MicroLabel(String(Character(UnicodeScalar(UInt8(65 + s)))))
+                                .frame(width: 12, alignment: .leading)
+                            SendSlider(value: Binding(
+                                get: {
+                                    let sends = live.sendValues[track.id] ?? []
+                                    return sends.indices.contains(s) ? sends[s] : 0
+                                },
+                                set: { live.setSend(track: track.id, send: s, $0) }
+                            ))
+                        }
+                    }
+                }
+                .helpTap(.mixerSends)
+            }
 
             // Fills all remaining strip height — the strip row itself is
             // pinned to the visible area, so this can't overflow the screen
@@ -136,14 +167,19 @@ private struct TrackStrip: View {
     }
 }
 
-/// Full-width input-routing button: reads back the channel Live's track
-/// actually listens on ("IN · CH 2", "IN · ALL", audio "IN · 1/2"); tap
-/// opens the routing popover. Lights gold while the app is retargeting
-/// its output to this track's channel (designated + selected).
+/// Which half of Live's routing section a control edits.
+private enum RoutingDirection { case input, output }
+
+/// Half-width routing button: IN reads back the channel Live's track
+/// listens on ("IN CH 2", "IN ALL", audio "IN 1/2") and lights gold while
+/// the app is retargeting its output there (designated + selected); OUT
+/// shows the destination ("OUT MAIN", "OUT A-REVERB"). Tap opens the
+/// matching routing popover.
 private struct RoutingControl: View {
     @Environment(LiveController.self) private var live
     @Environment(MIDIEngine.self) private var midi
     let track: Int
+    let direction: RoutingDirection
     @State private var showPopover = false
 
     /// "Ch. 2" → "CH 2", "All Channels" → "ALL"; audio names ("1/2") as-is.
@@ -154,39 +190,88 @@ private struct RoutingControl: View {
     }
 
     var body: some View {
+        let r = live.routing[track]
         let designated = midi.channel(forTrack: track)
-        let liveChannel = live.routing[track]?.inputChannel ?? ""
-        let isRouting = designated != nil && live.resolvedSelectedTrack == track
-        let label = liveChannel.isEmpty
-            ? (designated.map { "IN · CH \($0)" } ?? "IN · —")
-            : "IN · " + Self.shortChannel(liveChannel)
-        Button {
+        let label: String
+        let glow: Bool
+        let dim: Bool
+        switch direction {
+        case .input:
+            let liveChannel = r?.inputChannel ?? ""
+            label = liveChannel.isEmpty
+                ? (designated.map { "IN CH \($0)" } ?? "IN —")
+                : "IN " + Self.shortChannel(liveChannel)
+            glow = designated != nil && live.resolvedSelectedTrack == track
+            dim = liveChannel.isEmpty && designated == nil
+        case .output:
+            let type = r?.outputType ?? ""
+            label = type.isEmpty ? "OUT —" : "OUT " + type.uppercased()
+            glow = false
+            dim = type.isEmpty
+        }
+        return Button {
             Haptics.tick()
-            live.queryInputRouting(track: track)
+            switch direction {
+            case .input: live.queryInputRouting(track: track)
+            case .output: live.queryOutputRouting(track: track)
+            }
             showPopover = true
         } label: {
-            LEDText(label, size: 10, weight: .bold, glow: isRouting,
-                    dim: liveChannel.isEmpty && designated == nil)
+            LEDText(label, size: 9, weight: .bold, glow: glow, dim: dim)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .frame(height: 26)
                 .background(LEDWell(corner: 6))
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showPopover, arrowEdge: .top) {
-            RoutingPopover(track: track)
+            RoutingPopover(track: track, direction: direction)
                 .presentationCompactAdaptation(.popover)
         }
     }
 }
 
-/// Live's routing section for one track, editable from the iPad: input
-/// port (MIDI From / Audio From), input channel, and monitor state. On
-/// MIDI tracks, picking a channel also designates the app's send channel
-/// so the strip and Live can't drift apart.
+/// Mini send-level slider: a 5pt LED track, drag anywhere to set the
+/// level absolutely, double-tap to zero. Reach beats knob ballistics at
+/// this size — it's the strip's third hand, not a precision trim.
+private struct SendSlider: View {
+    @Binding var value: Float
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            LEDTrack(level: Double(min(max(value, 0), 1)), thickness: 5)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { g in
+                            value = Float(min(max(g.location.x / max(w, 1), 0), 1))
+                        }
+                )
+                .simultaneousGesture(
+                    TapGesture(count: 2).onEnded {
+                        value = 0
+                        Haptics.tick()
+                    }
+                )
+        }
+        .frame(height: 14)
+    }
+}
+
+/// Live's routing section for one track, editable from the iPad. Input:
+/// port (MIDI From / Audio From), channel, and monitor state — on MIDI
+/// tracks, picking a channel also designates the app's send channel so
+/// the strip and Live can't drift apart. Output: destination and channel
+/// (Audio To / MIDI To) — Main and sends-only report no channels, so the
+/// grid hides exactly like Live's second chooser.
 private struct RoutingPopover: View {
     @Environment(LiveController.self) private var live
     @Environment(MIDIEngine.self) private var midi
     let track: Int
+    let direction: RoutingDirection
 
     private var state: LiveController.RoutingState {
         live.routing[track] ?? LiveController.RoutingState()
@@ -199,23 +284,54 @@ private struct RoutingPopover: View {
         return t.name.isEmpty ? "Track \(t.id + 1)" : t.name
     }
 
+    private var header: String {
+        switch direction {
+        case .input:
+            return state.hasMidiInput ? "MIDI From · \(trackName)"
+                                      : "Audio From · \(trackName)"
+        case .output:
+            return "Output · \(trackName)"
+        }
+    }
+
+    private var loaded: Bool {
+        direction == .input ? state.detailLoaded : state.outDetailLoaded
+    }
+    private var types: [String] {
+        direction == .input ? state.availableTypes : state.availableOutTypes
+    }
+    private var currentType: String {
+        direction == .input ? state.inputType : state.outputType
+    }
+    /// Blank channel names mean "no second chooser" (Main, Sends Only).
+    private var channels: [String] {
+        let list = direction == .input ? state.availableChannels
+                                       : state.availableOutChannels
+        return list.filter { !$0.isEmpty }
+    }
+    private var currentChannel: String {
+        direction == .input ? state.inputChannel : state.outputChannel
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            MicroLabel(state.hasMidiInput ? "MIDI From · \(trackName)"
-                                          : "Audio From · \(trackName)")
+            MicroLabel(header)
 
-            if !state.detailLoaded {
+            if !loaded {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 60)
             } else {
-                // Input port — Live's first routing dropdown
+                // Port / destination — Live's first routing dropdown
                 Menu {
-                    ForEach(state.availableTypes, id: \.self) { name in
+                    ForEach(types, id: \.self) { name in
                         Button {
                             Haptics.tick()
-                            live.setInputRoutingType(track: track, name)
+                            switch direction {
+                            case .input: live.setInputRoutingType(track: track, name)
+                            case .output: live.setOutputRoutingType(track: track, name)
+                            }
                         } label: {
-                            if name == state.inputType {
+                            if name == currentType {
                                 Label(name, systemImage: "checkmark")
                             } else {
                                 Text(name)
@@ -224,7 +340,7 @@ private struct RoutingPopover: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(state.inputType.isEmpty ? "—" : state.inputType)
+                        Text(currentType.isEmpty ? "—" : currentType)
                             .font(.system(size: 12, weight: .semibold))
                             .lineLimit(1)
                         Spacer(minLength: 4)
@@ -239,17 +355,28 @@ private struct RoutingPopover: View {
                 }
                 .buttonStyle(.plain)
 
-                // Input channel — Live's second dropdown, as a chip grid
-                if !state.availableChannels.isEmpty {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6),
-                                             count: 6),
+                // Channel — Live's second dropdown, as a chip grid. MIDI
+                // input channels are compact ("ALL", 1–16, fixed 6-up);
+                // output destinations can be long names, so they flow.
+                if !channels.isEmpty {
+                    let compact = channels.allSatisfy {
+                        $0 == "All Channels" || $0.hasPrefix("Ch. ") || $0.count <= 5
+                    }
+                    LazyVGrid(columns: compact
+                                ? Array(repeating: GridItem(.flexible(), spacing: 6), count: 6)
+                                : [GridItem(.adaptive(minimum: 84), spacing: 6)],
                               spacing: 6) {
-                        ForEach(state.availableChannels, id: \.self) { name in
-                            let isOn = name == state.inputChannel
+                        ForEach(channels, id: \.self) { name in
+                            let isOn = name == currentChannel
                             Button {
                                 Haptics.tick()
-                                live.setInputRoutingChannel(track: track, name)
-                                syncDesignation(to: name)
+                                switch direction {
+                                case .input:
+                                    live.setInputRoutingChannel(track: track, name)
+                                    syncDesignation(to: name)
+                                case .output:
+                                    live.setOutputRoutingChannel(track: track, name)
+                                }
                             } label: {
                                 Text(name == "All Channels"
                                      ? "ALL"
@@ -278,6 +405,7 @@ private struct RoutingPopover: View {
                     }
                 }
 
+                if direction == .input {
                 // Monitor — In / Auto / Off, exactly Live's radio group
                 MicroLabel("Monitor")
                 HStack(spacing: 6) {
@@ -316,6 +444,7 @@ private struct RoutingPopover: View {
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
                 }
             }
         }
