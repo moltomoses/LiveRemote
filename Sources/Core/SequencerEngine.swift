@@ -54,6 +54,13 @@ struct SeqStep: Codable, Equatable {
     }
 }
 
+/// One pattern slot: the grid plus its length. Gates, chords, and pad
+/// velocities stay global — a slot is the notes, not the kit.
+struct SeqPattern: Codable {
+    var steps: [[SeqStep]]
+    var stepCount: Int
+}
+
 /// Polyphonic 32-lane step sequencer (Launchpad Pro style) spanning two pad
 /// banks. Each lane is one drum pad; any combination of lanes can be active
 /// on a step. The clock runs on a dedicated queue with absolute deadlines so
@@ -67,12 +74,17 @@ final class SequencerEngine {
     static let chordLaneBase = 32
     static let lanes = 48
     static let maxSteps = 64
+    static let patternSlots = 4
+    static let maxChainLength = 16
 
     var pattern: [[SeqStep]] {
         didSet { save() }
     }
     var stepCount = 32 {
-        didSet { UserDefaults.standard.set(stepCount, forKey: "seqStepCount") }
+        didSet {
+            UserDefaults.standard.set(stepCount, forKey: "seqStepCount")
+            save()   // the slot save carries the count
+        }
     }
     var isPlaying = false
     var currentStep = -1
@@ -85,6 +97,60 @@ final class SequencerEngine {
     private let queue = DispatchQueue(label: "sequencer", qos: .userInteractive)
     private var playbackPattern: [[SeqStep]] = []
     private var playbackStepCount = 32
+
+    // MARK: - Pattern slots & chain
+
+    /// Inactive slots' contents (nil = never used). The ACTIVE slot lives
+    /// in `pattern`/`stepCount` and is folded back in on switch and save.
+    private var slots: [SeqPattern?] = Array(repeating: nil,
+                                             count: SequencerEngine.patternSlots)
+    /// The slot the grid edits.
+    var activeSlot = 0
+    /// The slot playback is sounding — chain playback runs independently
+    /// of the edit target; mirrored back from the clock queue.
+    var playingSlot = 0
+    /// Slot indices played in order, looping; empty = the active slot
+    /// just loops (no chaining). Persisted. Edits apply from the next
+    /// pattern boundary.
+    var chain: [Int] = [] {
+        didSet {
+            UserDefaults.standard.set(chain, forKey: "seqChain")
+            syncPlayback()
+        }
+    }
+    private var playbackSlots: [SeqPattern?] = []
+    private var playbackChain: [Int] = []
+    private var chainPos = 0
+    /// Queue-confined mirror of the sounding slot (the observable
+    /// `playingSlot` is its main-thread reflection).
+    private var queuePlayingSlot = 0
+
+    /// Switches the edit target (and, when no chain is playing, the
+    /// audible pattern — immediately, Launchpad-style). Undo history is
+    /// per-pattern state: a stale snapshot would restore another slot's
+    /// notes into this one, so it clears on switch.
+    func selectPattern(_ slot: Int) {
+        guard slot != activeSlot, (0..<Self.patternSlots).contains(slot) else { return }
+        slots[activeSlot] = SeqPattern(steps: pattern, stepCount: stepCount)
+        let target = slots[slot] ?? SeqPattern(
+            steps: Array(repeating: Array(repeating: SeqStep(), count: Self.maxSteps),
+                         count: Self.lanes),
+            stepCount: stepCount)
+        activeSlot = slot
+        undoStack.removeAll()
+        redoStack.removeAll()
+        pattern = target.steps
+        stepCount = target.stepCount
+        if chain.isEmpty { playingSlot = slot }
+        syncPlayback()
+    }
+
+    /// Whether a slot has any active step (drives the chips' dimming).
+    func slotHasSteps(_ slot: Int) -> Bool {
+        if slot == activeSlot { return hasAnySteps }
+        guard let p = slots[slot] else { return false }
+        return p.steps.contains { $0.prefix(p.stepCount).contains { $0.on } }
+    }
     private var stepIndex = 0
     private var nextDeadline: DispatchTime = .now()
     private var generation = 0   // invalidates queued ticks after stop()
@@ -197,49 +263,88 @@ final class SequencerEngine {
         }
     }
 
+    /// Sanitizes decoded lock values to their documented ranges (a
+    /// corrupted but valid-JSON save must not persist a nudge that
+    /// overflows the UInt64 stamp math or a 33-hour gate) and pads the
+    /// grid to 48 lanes × 64 steps.
+    private static func normalized(_ rows: [[SeqStep]]) -> [[SeqStep]] {
+        func sane(_ s: SeqStep) -> SeqStep {
+            var s = s
+            s.velocity = s.velocity.map { max(1, min($0, 127)) }
+            s.probability = s.probability.map { max(0.05, min($0, 1)) }
+            s.nudge = s.nudge.map { max(-0.5, min($0, 0.5)) }
+            s.gate = s.gate.map { max(0, min($0, 16)) }
+            s.ratchet = s.ratchet.flatMap { $0 < 2 ? nil : min($0, 4) }
+            s.condition = s.condition.flatMap { (1...7).contains($0) ? $0 : nil }
+            return s
+        }
+        var rows = rows.map { row in
+            let row = row.map(sane)
+            return row.count >= Self.maxSteps
+                ? Array(row.prefix(Self.maxSteps))
+                : row + Array(repeating: SeqStep(), count: Self.maxSteps - row.count)
+        }
+        let empty = Array(repeating: SeqStep(), count: Self.maxSteps)
+        while rows.count < Self.lanes { rows.append(empty) }
+        return Array(rows.prefix(Self.lanes))
+    }
+
+    private static func validCount(_ count: Int, fallback: Int = 32) -> Int {
+        count == 16 || count == 32 || count == 64 ? count : fallback
+    }
+
     init() {
+        // @Observable rewrites stored properties into computed accessors,
+        // so self can't be read until everything is initialized — build
+        // the state in locals and assign once at the end.
         let defaults = UserDefaults.standard
-        // Same key, richer format: try [[SeqStep]] first, then migrate a
-        // legacy [[Bool]] save (a bool can't decode as a SeqStep object,
-        // so the fallback is unambiguous). Either way, pad rows to 64
-        // steps and lane count up to 48.
-        var rows: [[SeqStep]]?
-        if let data = defaults.data(forKey: "seqPattern") {
-            if let saved = try? JSONDecoder().decode([[SeqStep]].self, from: data) {
-                rows = saved
-            } else if let saved = try? JSONDecoder().decode([[Bool]].self, from: data) {
-                rows = saved.map { $0.map { SeqStep(on: $0) } }
+        let emptySteps = Array(repeating: Array(repeating: SeqStep(), count: Self.maxSteps),
+                               count: Self.lanes)
+        var initSlots: [SeqPattern?] = Array(repeating: nil, count: Self.patternSlots)
+        var initActive = 0
+        var initPattern = emptySteps
+        var initCount = 32
+        if let data = defaults.data(forKey: "seqPatternSlots"),
+           let saved = try? JSONDecoder().decode([SeqPattern?].self, from: data) {
+            // Multi-slot save: normalize each slot, clamp the shape.
+            var loaded = saved.map { slot in
+                slot.map { SeqPattern(steps: Self.normalized($0.steps),
+                                      stepCount: Self.validCount($0.stepCount)) }
             }
-        }
-        if var rows {
-            // Sanitize decoded lock values to their documented ranges: a
-            // corrupted (but valid-JSON) save must not persist a nudge
-            // that overflows the UInt64 stamp math or a 33-hour gate.
-            func sane(_ s: SeqStep) -> SeqStep {
-                var s = s
-                s.velocity = s.velocity.map { max(1, min($0, 127)) }
-                s.probability = s.probability.map { max(0.05, min($0, 1)) }
-                s.nudge = s.nudge.map { max(-0.5, min($0, 0.5)) }
-                s.gate = s.gate.map { max(0, min($0, 16)) }
-                s.ratchet = s.ratchet.flatMap { $0 < 2 ? nil : min($0, 4) }
-                s.condition = s.condition.flatMap { (1...7).contains($0) ? $0 : nil }
-                return s
-            }
-            rows = rows.map { row in
-                let row = row.map(sane)
-                return row.count >= Self.maxSteps
-                    ? Array(row.prefix(Self.maxSteps))
-                    : row + Array(repeating: SeqStep(), count: Self.maxSteps - row.count)
-            }
-            let empty = Array(repeating: SeqStep(), count: Self.maxSteps)
-            while rows.count < Self.lanes { rows.append(empty) }
-            pattern = Array(rows.prefix(Self.lanes))
+            while loaded.count < Self.patternSlots { loaded.append(nil) }
+            initSlots = Array(loaded.prefix(Self.patternSlots))
+            let savedSlot = defaults.integer(forKey: "seqActiveSlot")
+            initActive = (0..<Self.patternSlots).contains(savedSlot) ? savedSlot : 0
+            let active = initSlots[initActive]
+            initPattern = active?.steps ?? emptySteps
+            initCount = active?.stepCount ?? 32
         } else {
-            pattern = Array(repeating: Array(repeating: SeqStep(), count: Self.maxSteps),
-                            count: Self.lanes)
+            // Legacy single-pattern save under the old key: try
+            // [[SeqStep]] first, then the original [[Bool]] format (a
+            // bool can't decode as a SeqStep object, so the fallback is
+            // unambiguous). Either becomes slot A.
+            var rows: [[SeqStep]]?
+            if let data = defaults.data(forKey: "seqPattern") {
+                if let saved = try? JSONDecoder().decode([[SeqStep]].self, from: data) {
+                    rows = saved
+                } else if let saved = try? JSONDecoder().decode([[Bool]].self, from: data) {
+                    rows = saved.map { $0.map { SeqStep(on: $0) } }
+                }
+            }
+            initPattern = rows.map(Self.normalized) ?? emptySteps
+            initCount = Self.validCount(defaults.integer(forKey: "seqStepCount"))
         }
-        let savedCount = defaults.integer(forKey: "seqStepCount")
-        if savedCount == 16 || savedCount == 32 || savedCount == 64 { stepCount = savedCount }
+        var initChain: [Int] = []
+        if let savedChain = defaults.array(forKey: "seqChain") as? [Int] {
+            initChain = Array(savedChain.filter { (0..<Self.patternSlots).contains($0) }
+                .prefix(Self.maxChainLength))
+        }
+        slots = initSlots
+        activeSlot = initActive
+        playingSlot = initActive
+        pattern = initPattern
+        stepCount = initCount
+        chain = initChain
     }
 
     private var baseNote: Int {
@@ -503,11 +608,31 @@ final class SequencerEngine {
         stepIndex = 0
         generation += 1
         let gen = generation
+        let startSlot = chain.first ?? activeSlot
+        playingSlot = startSlot
         syncPlayback()
         nextDeadline = .now()
         queue.async { [weak self] in
-            self?.loopCount = 0
-            self?.tick(gen)
+            guard let self else { return }
+            self.loopCount = 0
+            self.chainPos = 0
+            self.queuePlayingSlot = startSlot
+            // A chain starts from its first entry, whatever the grid is
+            // editing right now. A never-used slot plays as silence —
+            // same fallback as the boundary advance — never as whatever
+            // pattern happened to be loaded.
+            if !self.playbackChain.isEmpty {
+                let empty = SeqPattern(
+                    steps: Array(repeating: Array(repeating: SeqStep(),
+                                                  count: Self.maxSteps),
+                                 count: Self.lanes),
+                    stepCount: self.playbackStepCount)
+                let first = (self.playbackSlots.indices.contains(startSlot)
+                             ? self.playbackSlots[startSlot] : nil) ?? empty
+                self.playbackPattern = first.steps
+                self.playbackStepCount = first.stepCount
+            }
+            self.tick(gen)
         }
     }
 
@@ -554,12 +679,48 @@ final class SequencerEngine {
         let chords = chordBank
         let gates = laneGates
         let sw = swing
+        var allSlots = slots
+        allSlots[activeSlot] = SeqPattern(steps: snapshot, stepCount: count)
+        let chainSnap = chain
+        let active = activeSlot
         queue.async { [weak self] in
-            self?.playbackPattern = snapshot
-            self?.playbackStepCount = count
-            self?.playbackChords = chords
-            self?.playbackGates = gates
-            self?.playbackSwing = sw
+            guard let self else { return }
+            self.playbackSlots = allSlots
+            self.playbackChain = chainSnap
+            self.chainPos = chainSnap.isEmpty ? 0 : min(self.chainPos, chainSnap.count - 1)
+            // The audible pattern follows the edit target only when no
+            // chain is driving — a chain switches patterns itself, at
+            // boundaries, from the slots snapshot.
+            if chainSnap.isEmpty {
+                self.playbackPattern = snapshot
+                self.playbackStepCount = count
+                if self.queuePlayingSlot != active {
+                    // Chain cleared mid-play, or an unchained pattern
+                    // switch: the active slot is the sounding slot now.
+                    // Entering a different pattern resets the loop
+                    // counter, matching the chain-advance rule.
+                    self.queuePlayingSlot = active
+                    self.loopCount = 0
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.isPlaying else { return }
+                        self.playingSlot = active
+                    }
+                }
+            } else if let playing = allSlots.indices.contains(self.queuePlayingSlot)
+                        ? allSlots[self.queuePlayingSlot] : nil,
+                      self.queuePlayingSlot == active {
+                // Edits to the currently sounding slot land immediately
+                // even mid-chain.
+                self.playbackPattern = playing.steps
+                self.playbackStepCount = playing.stepCount
+            }
+            // A live swap can shrink the loop under the in-flight step —
+            // wrap it now or the next tick fires a phantom hit from
+            // beyond the new pattern's length.
+            self.stepIndex %= max(self.playbackStepCount, 1)
+            self.playbackChords = chords
+            self.playbackGates = gates
+            self.playbackSwing = sw
         }
     }
 
@@ -673,7 +834,35 @@ final class SequencerEngine {
         }
 
         stepIndex = (step + 1) % playbackStepCount
-        if stepIndex == 0 { loopCount += 1 }
+        if stepIndex == 0 {
+            if playbackChain.isEmpty {
+                loopCount += 1
+            } else {
+                // Chain advance at the pattern boundary. Entering a
+                // DIFFERENT pattern resets the loop counter; repeats of
+                // the same slot keep counting, so A A B gives A two
+                // loops of conditions before B.
+                chainPos = (chainPos + 1) % playbackChain.count
+                let nextSlot = playbackChain[chainPos]
+                let empty = SeqPattern(
+                    steps: Array(repeating: Array(repeating: SeqStep(),
+                                                  count: Self.maxSteps),
+                                 count: Self.lanes),
+                    stepCount: playbackStepCount)
+                let target = (playbackSlots.indices.contains(nextSlot)
+                              ? playbackSlots[nextSlot] : nil) ?? empty
+                playbackPattern = target.steps
+                playbackStepCount = target.stepCount
+                loopCount = nextSlot == queuePlayingSlot ? loopCount + 1 : 0
+                queuePlayingSlot = nextSlot
+                // Chip flip rides the same lookahead as the playhead so
+                // it lands when the new pattern is heard, not scheduled.
+                DispatchQueue.main.asyncAfter(deadline: .now() + look) { [weak self] in
+                    guard let self, self.isPlaying else { return }
+                    self.playingSlot = nextSlot
+                }
+            }
+        }
         nextDeadline = nextDeadline + interval
         queue.asyncAfter(deadline: nextDeadline) { [weak self] in self?.tick(gen) }
     }
@@ -691,9 +880,13 @@ final class SequencerEngine {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
             self.savePending = false
-            if let data = try? JSONEncoder().encode(self.pattern) {
-                UserDefaults.standard.set(data, forKey: "seqPattern")
+            var all = self.slots
+            all[self.activeSlot] = SeqPattern(steps: self.pattern,
+                                              stepCount: self.stepCount)
+            if let data = try? JSONEncoder().encode(all) {
+                UserDefaults.standard.set(data, forKey: "seqPatternSlots")
             }
+            UserDefaults.standard.set(self.activeSlot, forKey: "seqActiveSlot")
         }
     }
 }

@@ -68,6 +68,13 @@ struct SequencerView: View {
             Divider()
                 .overlay(Color.wvuGold.opacity(0.18))
             bankRow
+            if narrow && vSizeClass != .compact {
+                HStack {
+                    PatternChips(compact: true)
+                    Spacer()
+                }
+                .padding(.horizontal)
+            }
             padSelector
                 .helpTap(.seqPads)
         }
@@ -197,67 +204,7 @@ struct SequencerView: View {
 
             // Auto-fill the selected lane at a fixed rate (hi-hat workflow)
             Menu {
-                Section("Fill lane") {
-                    Button("Every step (1/16)") { seq.fillLane(seq.selectedLane, every: 1) }
-                    Button("Every 2 steps (1/8)") { seq.fillLane(seq.selectedLane, every: 2) }
-                    Button("Every 4 steps (1/4)") { seq.fillLane(seq.selectedLane, every: 4) }
-                    Button("Every 8 steps (1/2)") { seq.fillLane(seq.selectedLane, every: 8) }
-                    Button("Every 16 steps (1 bar)") { seq.fillLane(seq.selectedLane, every: 16) }
-                    Button("Offbeat 1/16s") { seq.fillLane(seq.selectedLane, every: 2, offset: 1) }
-                    Button("Dotted 1/8 pulse") { seq.fillLane(seq.selectedLane, every: 3) }
-                    Button("Swung 1/16s") { seq.fillLane(seq.selectedLane, hits: [0, 3], cycle: 4) }
-                }
-                Section("Grooves") {
-                    Button("Backbeat — beats 2 & 4 (snare)") {
-                        seq.fillLane(seq.selectedLane, every: 8, offset: 4)
-                    }
-                    Button("Half-time snare — beat 3") {
-                        seq.fillLane(seq.selectedLane, hits: [8], cycle: 16)
-                    }
-                    Button("Offbeat 1/8s (hat)") {
-                        seq.fillLane(seq.selectedLane, every: 4, offset: 2)
-                    }
-                    Button("Boom-bap kick") {
-                        seq.fillLane(seq.selectedLane, hits: [0, 7, 10], cycle: 16)
-                    }
-                    Button("D&B two-step kick") {
-                        seq.fillLane(seq.selectedLane, hits: [0, 10], cycle: 16)
-                    }
-                    Button("Dembow (snare)") {
-                        seq.fillLane(seq.selectedLane, hits: [3, 6, 11, 14], cycle: 16)
-                    }
-                    Button("Son clave 3-2") {
-                        seq.fillLane(seq.selectedLane, hits: [0, 3, 6, 10, 12], cycle: 16)
-                    }
-                }
-                Section("Euclidean") {
-                    Button("3 over 8 (tresillo)") {
-                        seq.fillLaneEuclidean(seq.selectedLane, hits: 3, cycle: 8)
-                    }
-                    // The canonical cinquillo figure, not Bresenham's E(5,8)
-                    // rotation — same necklace, different downbeat feel.
-                    Button("Cinquillo (5 over 8)") {
-                        seq.fillLane(seq.selectedLane, hits: [0, 2, 3, 5, 6], cycle: 8)
-                    }
-                    Button("5 over 16") {
-                        seq.fillLaneEuclidean(seq.selectedLane, hits: 5, cycle: 16)
-                    }
-                    Button("7 over 16") {
-                        seq.fillLaneEuclidean(seq.selectedLane, hits: 7, cycle: 16)
-                    }
-                    Button("9 over 16") {
-                        seq.fillLaneEuclidean(seq.selectedLane, hits: 9, cycle: 16)
-                    }
-                }
-                Section("Random") {
-                    Button("Random 25%") { seq.fillLaneRandom(seq.selectedLane, density: 0.25) }
-                    Button("Random 50%") { seq.fillLaneRandom(seq.selectedLane, density: 0.5) }
-                }
-                Section("Mutate lane") {
-                    Button("Subtle (5%)") { seq.mutateLane(seq.selectedLane, strength: 0.05) }
-                    Button("Medium (12%)") { seq.mutateLane(seq.selectedLane, strength: 0.12) }
-                    Button("Heavy (25%)") { seq.mutateLane(seq.selectedLane, strength: 0.25) }
-                }
+                LaneFillMenuContent(lane: seq.selectedLane)
             } label: {
                 Image(systemName: "wand.and.stars")
                     .frame(width: narrow ? 36 : 44, height: 36)
@@ -326,6 +273,12 @@ struct SequencerView: View {
                 Spacer()
                 HardwareToggle(selection: $padCount,
                                options: [(16, "16"), (32, "32")])
+            }
+            // Pattern slots A–D + chain: inline where the row has width
+            // (regular width, or compact-HEIGHT landscape — physically
+            // wide); iPhone portrait gets its own row below instead.
+            if !narrow || vSizeClass == .compact {
+                PatternChips(compact: narrow)
             }
         }
         .padding(.horizontal)
@@ -614,8 +567,11 @@ private struct StepGrid: View {
         }
         .padding(.horizontal)
         .onChange(of: seq.currentStep) { _, step in
-            // Follow the playhead across pages, Launchpad-style
-            if seq.isPlaying && step >= 0 && pageCount > 1 && !showAll {
+            // Follow the playhead across pages, Launchpad-style — but
+            // only while the grid shows the pattern that's sounding; a
+            // chain playing slot B must not page slot A's grid around.
+            if seq.isPlaying && seq.playingSlot == seq.activeSlot
+                && step >= 0 && pageCount > 1 && !showAll {
                 page = step / 32
             }
         }
@@ -638,6 +594,237 @@ private struct StepGrid: View {
                 }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The wand's fill/groove/euclidean/random/mutate sections for one lane —
+/// shared by the toolbar wand menu (selected lane) and every pad's
+/// hold-down context menu (that pad's lane), so grooves land on an
+/// instrument without a trip through lane selection.
+private struct LaneFillMenuContent: View {
+    @Environment(SequencerEngine.self) private var seq
+    let lane: Int
+    /// Menu header naming the target instrument (pads pass their name).
+    var title: String?
+
+    var body: some View {
+        if let title {
+            Section(title) { EmptyView() }
+        }
+        Section("Fill lane") {
+            Button("Every step (1/16)") { seq.fillLane(lane, every: 1) }
+            Button("Every 2 steps (1/8)") { seq.fillLane(lane, every: 2) }
+            Button("Every 4 steps (1/4)") { seq.fillLane(lane, every: 4) }
+            Button("Every 8 steps (1/2)") { seq.fillLane(lane, every: 8) }
+            Button("Every 16 steps (1 bar)") { seq.fillLane(lane, every: 16) }
+            Button("Offbeat 1/16s") { seq.fillLane(lane, every: 2, offset: 1) }
+            Button("Dotted 1/8 pulse") { seq.fillLane(lane, every: 3) }
+            Button("Swung 1/16s") { seq.fillLane(lane, hits: [0, 3], cycle: 4) }
+        }
+        Section("Grooves") {
+            Button("Backbeat — beats 2 & 4 (snare)") {
+                seq.fillLane(lane, every: 8, offset: 4)
+            }
+            Button("Half-time snare — beat 3") {
+                seq.fillLane(lane, hits: [8], cycle: 16)
+            }
+            Button("Offbeat 1/8s (hat)") {
+                seq.fillLane(lane, every: 4, offset: 2)
+            }
+            Button("Boom-bap kick") {
+                seq.fillLane(lane, hits: [0, 7, 10], cycle: 16)
+            }
+            Button("D&B two-step kick") {
+                seq.fillLane(lane, hits: [0, 10], cycle: 16)
+            }
+            Button("Dembow (snare)") {
+                seq.fillLane(lane, hits: [3, 6, 11, 14], cycle: 16)
+            }
+            Button("Son clave 3-2") {
+                seq.fillLane(lane, hits: [0, 3, 6, 10, 12], cycle: 16)
+            }
+        }
+        Section("Euclidean") {
+            Button("3 over 8 (tresillo)") {
+                seq.fillLaneEuclidean(lane, hits: 3, cycle: 8)
+            }
+            // The canonical cinquillo figure, not Bresenham's E(5,8)
+            // rotation — same necklace, different downbeat feel.
+            Button("Cinquillo (5 over 8)") {
+                seq.fillLane(lane, hits: [0, 2, 3, 5, 6], cycle: 8)
+            }
+            Button("5 over 16") {
+                seq.fillLaneEuclidean(lane, hits: 5, cycle: 16)
+            }
+            Button("7 over 16") {
+                seq.fillLaneEuclidean(lane, hits: 7, cycle: 16)
+            }
+            Button("9 over 16") {
+                seq.fillLaneEuclidean(lane, hits: 9, cycle: 16)
+            }
+        }
+        Section("Random") {
+            Button("Random 25%") { seq.fillLaneRandom(lane, density: 0.25) }
+            Button("Random 50%") { seq.fillLaneRandom(lane, density: 0.5) }
+        }
+        Section("Mutate lane") {
+            Button("Subtle (5%)") { seq.mutateLane(lane, strength: 0.05) }
+            Button("Medium (12%)") { seq.mutateLane(lane, strength: 0.12) }
+            Button("Heavy (25%)") { seq.mutateLane(lane, strength: 0.25) }
+        }
+        Section {
+            Button("Clear lane", role: .destructive) { seq.clearLane(lane) }
+        }
+    }
+}
+
+/// Pattern slots A–D plus the chain key. Gold fill = the slot playback
+/// is sounding; gold outline = the edit target; dimmed letter = empty.
+/// Tap switches the edit target (and the audible pattern when no chain
+/// is driving). The link key opens the chain builder.
+private struct PatternChips: View {
+    @Environment(SequencerEngine.self) private var seq
+    var compact = false
+    @State private var showChain = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<SequencerEngine.patternSlots, id: \.self) { i in
+                let letter = String(Character(UnicodeScalar(UInt8(65 + i))))
+                let isActive = seq.activeSlot == i
+                let sounding = seq.isPlaying && seq.playingSlot == i
+                Button {
+                    Haptics.tick()
+                    seq.selectPattern(i)
+                } label: {
+                    Text(letter)
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(sounding ? Color.black.opacity(0.85)
+                                         : isActive ? Color.wvuGold
+                                         : .primary.opacity(seq.slotHasSteps(i) ? 0.65 : 0.3))
+                        .frame(width: compact ? 24 : 28, height: 28)
+                        .background {
+                            if sounding {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(Color.wvuGold)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .strokeBorder(Color.black.opacity(0.6),
+                                                          lineWidth: 1)
+                                    )
+                            } else if isActive {
+                                LEDWell(corner: 6)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .strokeBorder(Color.wvuGold.opacity(0.5),
+                                                          lineWidth: 1)
+                                    )
+                            } else {
+                                KeycapSurface(corner: 6)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+            Button {
+                Haptics.tick()
+                showChain = true
+            } label: {
+                Image(systemName: "link")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(seq.chain.isEmpty ? .primary.opacity(0.6)
+                                                       : Color.wvuGold)
+                    .frame(width: compact ? 28 : 34, height: 28)
+                    .background(KeycapSurface(corner: 6))
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showChain) {
+                ChainPopover()
+                    .presentationCompactAdaptation(.popover)
+            }
+        }
+        .helpTap(.seqPatterns)
+    }
+}
+
+/// The chain builder: append slots in play order, tap an entry to
+/// remove it. An empty chain means the selected pattern just loops.
+private struct ChainPopover: View {
+    @Environment(SequencerEngine.self) private var seq
+
+    private func letter(_ i: Int) -> String {
+        String(Character(UnicodeScalar(UInt8(65 + i))))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            MicroLabel("Pattern Chain")
+            if seq.chain.isEmpty {
+                Text("No chain — the selected pattern loops. Append letters to play patterns in order; the chain loops and switches at pattern boundaries.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 30), spacing: 4)],
+                          spacing: 4) {
+                    ForEach(Array(seq.chain.enumerated()), id: \.offset) { idx, slot in
+                        Button {
+                            Haptics.tick()
+                            seq.chain.remove(at: idx)
+                        } label: {
+                            Text(letter(slot))
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundStyle(Color.wvuGold)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 26)
+                                .background(LEDWell(corner: 5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Text("Tap an entry to remove it.")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+
+            MicroLabel("Append")
+            HStack(spacing: 5) {
+                ForEach(0..<SequencerEngine.patternSlots, id: \.self) { i in
+                    Button {
+                        Haptics.tick()
+                        if seq.chain.count < SequencerEngine.maxChainLength {
+                            seq.chain.append(i)
+                        }
+                    } label: {
+                        Text(letter(i))
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.primary.opacity(0.7))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                            .background(KeycapSurface(corner: 6))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if !seq.chain.isEmpty {
+                Button {
+                    Haptics.tick()
+                    seq.chain = []
+                } label: {
+                    Text("CLEAR CHAIN")
+                        .font(.system(size: 10, weight: .heavy))
+                        .tracking(0.8)
+                        .foregroundStyle(.primary.opacity(0.65))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .background(KeycapSurface(corner: 6))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .frame(width: 240)
     }
 }
 
@@ -905,7 +1092,11 @@ private struct StepCell: View {
         }
         return false
     }
-    private var isPlayhead: Bool { seq.currentStep == step }
+    /// Only meaningful while the grid shows the sounding pattern — a
+    /// chain playing slot B must not walk a ring across slot A's grid.
+    private var isPlayhead: Bool {
+        seq.currentStep == step && seq.playingSlot == seq.activeSlot
+    }
     /// Alternate shading per beat (group of 4) so bars read at a glance.
     private var beatShade: Bool { (step / 4) % 2 == 0 }
 
@@ -1083,6 +1274,14 @@ private struct SeqPadButton: View {
                     }
                 )
             )
+            // Hold a pad for the wand menu aimed at ITS lane — fills,
+            // grooves, euclid, mutate without a trip through selection.
+            // The system long-press cancels the touch layer, which
+            // releases the audition note (touchesCancelled → onUp).
+            .contextMenu {
+                LaneFillMenuContent(lane: lane,
+                                    title: sampleName ?? NoteNames.name(note))
+            }
     }
 }
 
@@ -1191,6 +1390,12 @@ private struct SeqChordPadButton: View {
                     }
                 )
             )
+            // Same hold-for-wand as the drum pads, aimed at this chord's
+            // lane.
+            .contextMenu {
+                LaneFillMenuContent(lane: lane,
+                                    title: chord?.name ?? "Chord \(slot + 1)")
+            }
     }
 }
 
