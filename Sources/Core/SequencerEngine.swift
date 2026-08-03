@@ -883,6 +883,14 @@ final class SequencerEngine {
         queue.asyncAfter(deadline: nextDeadline) { [weak self] in self?.tick(gen) }
     }
 
+    /// The active pattern as a type-0 Standard MIDI File, ready to
+    /// share. Built over exportNotes(), so step locks, swing, nudge,
+    /// and ratchets all print; chance/condition steps print at 100%
+    /// like every deterministic export.
+    func midFileData(bpm: Float) -> Data {
+        MidiFileExport.fileData(notes: exportNotes(), bpm: bpm)
+    }
+
     /// Coalesced: pattern edits arrive at gesture rate (paint strokes,
     /// editor sliders) and a full 48×64 encode per sample would saturate
     /// the main thread — measured at multiple ms per pass. One deferred
@@ -904,5 +912,65 @@ final class SequencerEngine {
             }
             UserDefaults.standard.set(self.activeSlot, forKey: "seqActiveSlot")
         }
+    }
+}
+
+/// Minimal type-0 Standard MIDI File writer: one track, 480 ticks per
+/// quarter, tempo + 4/4 time signature up front, note events on channel 1.
+/// Beats arrive as Floats (exportNotes' unit) and round to ticks.
+enum MidiFileExport {
+    static func fileData(notes: [(pitch: Int, start: Float, duration: Float, velocity: Int)],
+                         bpm: Float) -> Data {
+        // (tick, order, bytes): same-tick note-offs sort before note-ons
+        // so an abutting retrigger never reads as a zero-length overlap.
+        var events: [(tick: Int, order: Int, bytes: [UInt8])] = []
+        for n in notes {
+            let on = Int((Double(n.start) * 480).rounded())
+            let off = Int((Double(n.start + n.duration) * 480).rounded())
+            let pitch = UInt8(min(max(n.pitch, 0), 127))
+            let vel = UInt8(min(max(n.velocity, 1), 127))
+            events.append((on, 1, [0x90, pitch, vel]))
+            events.append((max(off, on + 1), 0, [0x80, pitch, 0]))
+        }
+        events.sort { ($0.tick, $0.order) < ($1.tick, $1.order) }
+
+        var track: [UInt8] = []
+        let usPerQuarter = max(1, min(0xFFFFFF, Int(60_000_000 / Double(max(bpm, 1)))))
+        track += [0x00, 0xFF, 0x51, 0x03,
+                  UInt8((usPerQuarter >> 16) & 0xFF),
+                  UInt8((usPerQuarter >> 8) & 0xFF),
+                  UInt8(usPerQuarter & 0xFF)]
+        track += [0x00, 0xFF, 0x58, 0x04, 4, 2, 24, 8]   // 4/4
+        var lastTick = 0
+        for e in events {
+            track += vlq(e.tick - lastTick)
+            track += e.bytes
+            lastTick = e.tick
+        }
+        track += [0x00, 0xFF, 0x2F, 0x00]                // end of track
+
+        var data = Data([0x4D, 0x54, 0x68, 0x64,          // MThd
+                         0, 0, 0, 6,
+                         0, 0,                            // format 0
+                         0, 1,                            // one track
+                         0x01, 0xE0])                     // 480 tpq
+        data += Data([0x4D, 0x54, 0x72, 0x6B])            // MTrk
+        let len = track.count
+        data += Data([UInt8((len >> 24) & 0xFF), UInt8((len >> 16) & 0xFF),
+                      UInt8((len >> 8) & 0xFF), UInt8(len & 0xFF)])
+        data += Data(track)
+        return data
+    }
+
+    /// MIDI variable-length quantity.
+    private static func vlq(_ value: Int) -> [UInt8] {
+        var v = max(0, value)
+        var bytes = [UInt8(v & 0x7F)]
+        v >>= 7
+        while v > 0 {
+            bytes.insert(UInt8(0x80 | UInt8(v & 0x7F)), at: 0)
+            v >>= 7
+        }
+        return bytes
     }
 }

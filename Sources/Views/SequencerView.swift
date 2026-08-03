@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SequencerView: View {
     @Environment(SequencerEngine.self) private var seq
@@ -6,6 +7,28 @@ struct SequencerView: View {
     @Environment(LiveController.self) private var live
     @Environment(\.verticalSizeClass) private var vSizeClass
     @Environment(\.horizontalSizeClass) private var hSizeClass
+    /// Temp-file URL being offered by the .mid share sheet.
+    @State private var midShare: MidShareItem?
+
+    struct MidShareItem: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
+    /// Writes the active pattern as a type-0 SMF into the temp directory
+    /// and raises the share sheet — locks, swing, nudge, and ratchets
+    /// included, at Live's current tempo.
+    private func exportMidFile() {
+        let letter = String(Character(UnicodeScalar(UInt8(65 + seq.activeSlot))))
+        let name = "LiveRemote-Pattern-\(letter)-\(Int(live.tempo))bpm.mid"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try seq.midFileData(bpm: live.tempo).write(to: url, options: .atomic)
+            midShare = MidShareItem(url: url)
+        } catch {
+            live.lastError = "Couldn't write \(name)"
+        }
+    }
     @AppStorage("padBank") private var bank = 0
     @AppStorage("padVelocity") private var velocity = 100.0
     @AppStorage("seqPadCount") private var padCount = 16   // pads shown: 16 or 32
@@ -81,6 +104,9 @@ struct SequencerView: View {
         .padding(.top, vSizeClass == .compact ? 4 : 12)
         .padding(.bottom, 8)
         .background(Color.clear)
+        .sheet(item: $midShare) { item in
+            ShareSheet(url: item.url)
+        }
         .onAppear {
             live.refreshDrumPads()
             velocities = PadVelocities.load()   // pick up edits made on the Pads tab
@@ -138,7 +164,10 @@ struct SequencerView: View {
             .helpTap(.seqDuplicate)
 
             // Print to clip: tap sends the pattern to the selected track's
-            // first empty session slot; hold to pick the track explicitly.
+            // first empty session slot; hold to pick the track explicitly
+            // or share a .mid. Gated only on having steps — the .mid
+            // export works without Live connected; the print section is
+            // simply empty then.
             Menu {
                 Section("Print to track") {
                     ForEach(live.tracks) { track in
@@ -147,16 +176,23 @@ struct SequencerView: View {
                         }
                     }
                 }
+                Section {
+                    Button {
+                        exportMidFile()
+                    } label: {
+                        Label("Share as .mid…", systemImage: "square.and.arrow.up")
+                    }
+                }
             } label: {
                 Image(systemName: "square.and.arrow.down.on.square")
                     .frame(width: narrow ? 34 : 38, height: 36)
-                    .foregroundStyle(Color.wvuGold.opacity(
-                        seq.hasAnySteps && !live.tracks.isEmpty ? 1 : 0.35))
+                    .foregroundStyle(Color.wvuGold.opacity(seq.hasAnySteps ? 1 : 0.35))
                     .background(KeycapSurface(corner: 7))
             } primaryAction: {
+                guard !live.tracks.isEmpty else { return }
                 printPattern(to: live.selectedTrack >= 0 ? live.selectedTrack : 0)
             }
-            .disabled(!seq.hasAnySteps || live.tracks.isEmpty)
+            .disabled(!seq.hasAnySteps)
             .helpTap(.seqPrint)
 
             Spacer()
@@ -612,6 +648,18 @@ private struct StepGrid: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// UIKit share sheet for the .mid export (a ShareLink can't be raised
+/// from inside a Menu action).
+private struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
 /// The wand's fill/groove/euclidean/random/mutate sections for one lane —

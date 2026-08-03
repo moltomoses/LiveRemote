@@ -130,7 +130,7 @@ struct HelpInfo: Equatable {
                                        tap: "Doubles the pattern length and copies the existing steps into the new half.")
     static let seqPrint = HelpInfo(title: "Print to Clip",
                                    tap: "Writes the pattern into a session clip on the selected track, step locks included — ratchets print as their sub-hits. Chance and condition steps print at 100%, every step, one pass: the clip is deterministic; the dice and the FILL key live in playback.",
-                                   hold: "Hold: pick the target track.")
+                                   hold: "Hold: pick the target track, or share the pattern as a .mid file — works even without Live connected, at the current tempo.")
     static let seqGate = HelpInfo(title: "Gate & Swing",
                                   tap: "How long each step's note holds on this lane — from a 50 ms stab to 4 beats. Swing below it is global: it delays every odd 16th, from subtle shuffle to full triplet, in playback and printed clips alike.")
     static let seqFills = HelpInfo(title: "Fills",
