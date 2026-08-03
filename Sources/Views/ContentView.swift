@@ -4,6 +4,9 @@ struct ContentView: View {
     @Environment(LiveController.self) private var live
     @State private var selectedTab =
         Int(ProcessInfo.processInfo.environment["START_TAB"] ?? "0") ?? 0
+    /// First launch opens the setup assistant instead of silent pads.
+    @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
+    @State private var showOnboarding = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -73,6 +76,12 @@ struct ContentView: View {
         // Theme-driven: light palettes flip the whole color scheme
         .preferredColorScheme(ThemeStore.shared.current.isLight ? .light : .dark)
         .tint(.wvuGold)
+        .onAppear {
+            if !hasCompletedOnboarding { showOnboarding = true }
+        }
+        .fullScreenCover(isPresented: $showOnboarding) {
+            OnboardingView()
+        }
     }
 
     @ViewBuilder

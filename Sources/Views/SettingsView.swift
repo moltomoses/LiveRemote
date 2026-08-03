@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(MIDIEngine.self) private var midi
     @State private var hostField = ""
     @State private var showBluetoothPairing = false
+    @State private var showOnboarding = false
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
 
     var body: some View {
@@ -176,6 +177,9 @@ struct SettingsView: View {
                     live.connect()
                     midi.refreshConnections()
                 }
+                Button("Open Setup Assistant") {
+                    showOnboarding = true
+                }
             } footer: {
                 Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -186,6 +190,9 @@ struct SettingsView: View {
         .onAppear { hostField = live.host }
         .sheet(isPresented: $showBluetoothPairing) {
             BluetoothMIDIPairingSheet()
+        }
+        .fullScreenCover(isPresented: $showOnboarding) {
+            OnboardingView()
         }
     }
 }
