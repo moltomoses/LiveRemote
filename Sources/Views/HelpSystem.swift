@@ -129,7 +129,7 @@ struct HelpInfo: Equatable {
     static let seqDuplicate = HelpInfo(title: "Duplicate Pattern",
                                        tap: "Doubles the pattern length and copies the existing steps into the new half.")
     static let seqPrint = HelpInfo(title: "Print to Clip",
-                                   tap: "Writes the pattern into a session clip on the selected track, step locks included. Chance-locked steps print at 100% — the clip is deterministic; the dice live in playback.",
+                                   tap: "Writes the pattern into a session clip on the selected track, step locks included — ratchets print as their sub-hits. Chance and condition steps print at 100%, every step, one pass: the clip is deterministic; the dice and the FILL key live in playback.",
                                    hold: "Hold: pick the target track.")
     static let seqGate = HelpInfo(title: "Gate & Swing",
                                   tap: "How long each step's note holds on this lane — from a 50 ms stab to 4 beats. Swing below it is global: it delays every odd 16th, from subtle shuffle to full triplet, in playback and printed clips alike.")
@@ -138,7 +138,9 @@ struct HelpInfo: Equatable {
     static let seqClear = HelpInfo(title: "Clear",
                                    tap: "Clears the selected lane, or the whole pattern.")
     static let seqGrid = HelpInfo(title: "Step Grid",
-                                  tap: "Tap a cell to toggle a step; drag to paint a run; hold a cell to open its step editor — per-step velocity, chance, nudge, and gate. A top-corner dot means other lanes also hit that step; a bottom-corner dot marks per-step locks, and a dimmed step fires by chance.")
+                                  tap: "Tap a cell to toggle a step; drag to paint a run; hold a cell to open its step editor — per-step velocity, chance, nudge, gate, ratchet, and trig condition. A top-corner dot means other lanes also hit that step; a bottom-corner dot marks per-step locks, and a dimmed step fires by chance.")
+    static let seqFill = HelpInfo(title: "Fill",
+                                  tap: "Hold it down: steps conditioned on FILL play, ¬FILL steps drop out. Wire a busy variation onto FILL steps and lean on this key for turnarounds.")
     static let seqPads = HelpInfo(title: "Lane Picker",
                                   tap: "Chooses which drum note (or chord) the step grid edits — same banks as the Pads tab.")
 

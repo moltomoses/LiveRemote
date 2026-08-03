@@ -40,14 +40,17 @@ struct SeqStep: Codable, Equatable {
     var nudge: Double?
     /// Gate override in steps (0 = 50 ms stab); nil = the lane gate.
     var gate: Double?
-    /// Reserved: sub-hits per step (2–4). Not yet played.
+    /// Sub-hits per step (2–4); nil = a single hit.
     var ratchet: Int?
-    /// Reserved: Elektron-style trig condition. Not yet played.
+    /// Trig condition (Elektron-style): 1 FILL, 2 not-FILL, 3 loop 1:2,
+    /// 4 loop 2:2, 5 loop 1:4, 6 first loop only, 7 after first loop.
+    /// nil = always.
     var condition: Int?
 
     /// Any per-step override present (drives the cell's lock tick).
     var hasLocks: Bool {
         velocity != nil || probability != nil || nudge != nil || gate != nil
+            || ratchet != nil || condition != nil
     }
 }
 
@@ -218,6 +221,8 @@ final class SequencerEngine {
                 s.probability = s.probability.map { max(0.05, min($0, 1)) }
                 s.nudge = s.nudge.map { max(-0.5, min($0, 0.5)) }
                 s.gate = s.gate.map { max(0, min($0, 16)) }
+                s.ratchet = s.ratchet.flatMap { $0 < 2 ? nil : min($0, 4) }
+                s.condition = s.condition.flatMap { (1...7).contains($0) ? $0 : nil }
                 return s
             }
             rows = rows.map { row in
@@ -419,32 +424,50 @@ final class SequencerEngine {
         }
         for lane in 0..<Self.lanes {
             let laneGate = gate(forLane: lane)
+            // Ratchets print as their sub-hits; conditions, like chance,
+            // print deterministically (every authored step, one pass).
+            func emit(_ step: Int, _ s: SeqStep, pitches: [Int], velocity v: Int) {
+                let g = s.gate ?? laneGate
+                let nominal = g <= 0 ? Float(0.25) : Float(0.25 * g)
+                let p = placed(step, s, nominal: nominal)
+                let ratchets = max(1, min(s.ratchet ?? 1, 4))
+                // Mirror playback's window: sub-hits squeeze toward a
+                // sooner next same-lane onset instead of spilling onto it.
+                var windowB = Float(0.25)
+                let nextIdx = (step + 1) % stepCount
+                let nextS = pattern[lane][nextIdx]
+                if nextS.on, ratchets > 1 {
+                    let thisShift = (step % 2 == 1 ? swingBeats : 0)
+                        + Float(s.nudge ?? 0) * 0.25
+                    let nextShift = (nextIdx % 2 == 1 ? swingBeats : 0)
+                        + Float(nextS.nudge ?? 0) * 0.25
+                    windowB = max(0.02, min(0.25, 0.25 + nextShift - thisShift))
+                }
+                let slot = windowB / Float(ratchets)
+                let subDuration = ratchets == 1 ? p.duration : min(p.duration, slot * 0.9)
+                for k in 0..<ratchets {
+                    let start = p.start + Float(k) * slot
+                    for pitch in pitches where pitch <= 127 {
+                        notes.append((pitch: pitch,
+                                      start: start,
+                                      duration: subDuration,
+                                      velocity: v))
+                    }
+                }
+            }
             if lane < Self.chordLaneBase {
                 let pitch = min(baseNote + lane, 127)
                 let padVel = Int(PadVelocities.velocity(for: pitch, fallback: Int(velocity)))
                 for step in 0..<stepCount where pattern[lane][step].on {
                     let s = pattern[lane][step]
-                    let g = s.gate ?? laneGate
-                    let nominal = g <= 0 ? Float(0.25) : Float(0.25 * g)
-                    let p = placed(step, s, nominal: nominal)
-                    notes.append((pitch: pitch,
-                                  start: p.start,
-                                  duration: p.duration,
-                                  velocity: s.velocity.map { max(1, min($0, 127)) } ?? padVel))
+                    emit(step, s, pitches: [pitch],
+                         velocity: s.velocity.map { max(1, min($0, 127)) } ?? padVel)
                 }
             } else if let chord = chord(forLane: lane) {
                 for step in 0..<stepCount where pattern[lane][step].on {
                     let s = pattern[lane][step]
-                    let g = s.gate ?? laneGate
-                    let nominal = g <= 0 ? Float(0.25) : Float(0.25 * g)
-                    let p = placed(step, s, nominal: nominal)
-                    let v = s.velocity.map { max(1, min($0, 127)) } ?? Int(velocity)
-                    for pitch in chord.notes where pitch <= 127 {
-                        notes.append((pitch: pitch,
-                                      start: p.start,
-                                      duration: p.duration,
-                                      velocity: v))
-                    }
+                    emit(step, s, pitches: chord.notes,
+                         velocity: s.velocity.map { max(1, min($0, 127)) } ?? Int(velocity))
                 }
             }
         }
@@ -482,13 +505,47 @@ final class SequencerEngine {
         let gen = generation
         syncPlayback()
         nextDeadline = .now()
-        queue.async { [weak self] in self?.tick(gen) }
+        queue.async { [weak self] in
+            self?.loopCount = 0
+            self?.tick(gen)
+        }
+    }
+
+    // MARK: - Trig conditions
+
+    /// Loop passes since start (queue-confined); drives loop conditions.
+    private var loopCount = 0
+    /// Momentary FILL state, queue-synced like the playback snapshots.
+    /// A held FILL takes effect one lookahead (~250 ms) later — the same
+    /// constant shift the whole groove already rides.
+    private var playbackFill = false
+
+    func setFill(_ heldDown: Bool) {
+        queue.async { [weak self] in self?.playbackFill = heldDown }
+    }
+
+    /// Pure trig-condition gate, evaluated at stamp time per fired step.
+    private static func conditionPasses(_ condition: Int?, loop: Int, fill: Bool) -> Bool {
+        switch condition {
+        case 1: return fill            // FILL held
+        case 2: return !fill           // unless FILL held
+        case 3: return loop % 2 == 0   // 1:2 — odd-numbered passes
+        case 4: return loop % 2 == 1   // 2:2 — even-numbered passes
+        case 5: return loop % 4 == 0   // 1:4
+        case 6: return loop == 0       // first pass only
+        case 7: return loop > 0        // every pass after the first
+        default: return true
+        }
     }
 
     func stop() {
         isPlaying = false
         generation += 1
         currentStep = -1
+        // A latched FILL (cancelled touch, view rotated away mid-hold)
+        // must not survive the transport — stop is the reset everyone
+        // reaches for.
+        setFill(false)
     }
 
     private func syncPlayback() {
@@ -533,8 +590,10 @@ final class SequencerEngine {
         for lane in 0..<Self.lanes where playbackPattern.indices.contains(lane) {
             let s = playbackPattern[lane][step]
             guard s.on else { continue }
-            // Probability roll at stamp time — one lookahead before it's
-            // heard, same as hardware sequencers.
+            // Trig condition, then the probability roll — both resolve at
+            // stamp time, one lookahead before they're heard, same as
+            // hardware sequencers.
+            guard Self.conditionPasses(s.condition, loop: loopCount, fill: playbackFill) else { continue }
             if let p = s.probability, Double.random(in: 0..<1) >= p { continue }
             // Nudge: signed fraction of a step. Late is unconditionally
             // safe; early spends lookahead margin, so clamp to 80% of it.
@@ -556,29 +615,49 @@ final class SequencerEngine {
             // nudge, or pushed late by swing — or the receiver chops it.
             // Long gates (dispatch after the next tick) keep their refcount
             // legato behavior untouched.
+            // The window to the next same-lane onset also bounds the
+            // ratchet spread below — sub-hits re-anchor later into the
+            // step, so spacing them by the nominal interval would push
+            // their trailing off past a sooner next onset (swing on this
+            // step, or an early nudge on the next) and chop it.
+            var window = interval
             let next = playbackPattern[lane][(step + 1) % playbackStepCount]
-            if next.on, duration + nudgeSeconds < interval {
+            if next.on {
                 let swingSeconds = interval * Self.swingOffset(playbackSwing)
                 let nextSwing = step % 2 == 0 ? swingSeconds : 0
                 let nextShift = nextSwing + max((next.nudge ?? 0) * interval, -look * 0.8)
                 let gap = interval + nextShift - swingDelay - nudgeSeconds
-                duration = min(duration, max(0.02, gap * 0.95))
+                window = max(0.02, min(interval, gap))
+                if duration + nudgeSeconds < interval {
+                    duration = min(duration, max(0.02, gap * 0.95))
+                }
             }
-            let offHost = midi?.hostTime(uptimeNanos: voiceNanos + UInt64(duration * 1_000_000_000)) ?? 0
+            // Ratchets: N evenly spaced sub-hits inside the step, each a
+            // real note-on at its own stamp. The refcount machinery merges
+            // their releases into one trailing off — N retrigs then
+            // silence, the classic figure. Sub-hits shorten to their slot.
+            let ratchets = max(1, min(s.ratchet ?? 1, 4))
+            let slot = window / Double(ratchets)
+            let subDuration = ratchets == 1 ? duration : min(duration, slot * 0.9)
+            var voices: [(note: UInt8, velocity: UInt8)] = []
             if lane < Self.chordLaneBase {
                 let note = UInt8(min(base + lane, 127))
                 let v = s.velocity.map { UInt8(max(1, min($0, 127))) }
                     ?? PadVelocities.velocity(for: Int(note), fallback: Int(vel))
-                trackOn(note, offHost: offHost)
-                batches[voiceNanos, default: []].append((note, v))
-                scheduleOff(note, after: max(0.001, duration + nudgeSeconds))
+                voices.append((note, v))
             } else if let chord = playbackChords.indices.contains(lane - Self.chordLaneBase)
                         ? playbackChords[lane - Self.chordLaneBase] : nil {
                 let v = s.velocity.map { UInt8(max(1, min($0, 127))) } ?? vel
-                for n in chord.notes.map({ UInt8(min($0, 127)) }) {
-                    trackOn(n, offHost: offHost)
-                    batches[voiceNanos, default: []].append((n, v))
-                    scheduleOff(n, after: max(0.001, duration + nudgeSeconds))
+                voices = chord.notes.map { (UInt8(min($0, 127)), v) }
+            }
+            for k in 0..<ratchets {
+                let hitNanos = voiceNanos + UInt64(Double(k) * slot * 1_000_000_000)
+                let offHost = midi?.hostTime(uptimeNanos: hitNanos + UInt64(subDuration * 1_000_000_000)) ?? 0
+                let offDelay = max(0.001, Double(k) * slot + subDuration + nudgeSeconds)
+                for voice in voices {
+                    trackOn(voice.note, offHost: offHost)
+                    batches[hitNanos, default: []].append(voice)
+                    scheduleOff(voice.note, after: offDelay)
                 }
             }
         }
@@ -594,6 +673,7 @@ final class SequencerEngine {
         }
 
         stepIndex = (step + 1) % playbackStepCount
+        if stepIndex == 0 { loopCount += 1 }
         nextDeadline = nextDeadline + interval
         queue.asyncAfter(deadline: nextDeadline) { [weak self] in self?.tick(gen) }
     }

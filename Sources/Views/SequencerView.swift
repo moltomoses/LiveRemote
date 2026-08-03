@@ -110,6 +110,13 @@ struct SequencerView: View {
                            options: [(16, "16"), (32, "32"), (64, "64")])
                 .helpTap(.seqSteps)
 
+            // Momentary FILL — gates the FILL/¬FILL step conditions.
+            // Narrow toolbars have no width budget for it (same rule as
+            // the lane label and track badge).
+            if !narrow {
+                FillKey()
+            }
+
             // Duplicate: double the length, copying existing bars into the new half
             Button {
                 seq.duplicatePattern()
@@ -634,11 +641,64 @@ private struct StepGrid: View {
     }
 }
 
+/// Momentary FILL key: held down, steps conditioned on FILL play and
+/// ¬FILL steps drop out — the Elektron fill workflow. Takes effect one
+/// lookahead (~¼ s) ahead, the same constant shift the groove rides.
+private struct FillKey: View {
+    @Environment(SequencerEngine.self) private var seq
+    @State private var held = false
+
+    var body: some View {
+        Text("FILL")
+            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+            .tracking(0.8)
+            .frame(width: 50, height: 36)
+            .foregroundStyle(held ? Color.black.opacity(0.85) : .primary.opacity(0.7))
+            .background {
+                if held {
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(Color.wvuGold)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7)
+                                .strokeBorder(Color.black.opacity(0.6), lineWidth: 1)
+                        )
+                } else {
+                    KeycapSurface(corner: 7)
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        if !held {
+                            held = true
+                            Haptics.tick()
+                            seq.setFill(true)
+                        }
+                    }
+                    .onEnded { _ in
+                        held = false
+                        seq.setFill(false)
+                    }
+            )
+            // A system-cancelled touch never delivers onEnded, and a
+            // rotation can remove this view mid-hold — never leave the
+            // engine's fill latched behind either.
+            .onDisappear {
+                if held {
+                    held = false
+                    seq.setFill(false)
+                }
+            }
+            .helpTap(.seqFill)
+    }
+}
+
 /// Hold-to-edit parameter locks for one step: velocity, chance, nudge,
 /// and gate override, each falling back to the pad/lane default when
 /// cleared. One undo snapshot per editor session, taken on first change.
 private struct StepEditorPopover: View {
     @Environment(SequencerEngine.self) private var seq
+    @Environment(\.horizontalSizeClass) private var hSizeClass
     let lane: Int
     let step: Int
     @State private var undoRecorded = false
@@ -651,6 +711,9 @@ private struct StepEditorPopover: View {
     }
 
     var body: some View {
+        // Scrolls when the host is shorter than the editor — iPhone
+        // landscape popovers get ~400pt at most.
+        ScrollView(.vertical, showsIndicators: false) {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 MicroLabel("Step \(step + 1)")
@@ -706,11 +769,40 @@ private struct StepEditorPopover: View {
                 gateChip("4", 4)
             }
 
+            MicroLabel("Ratchet")
+            HStack(spacing: 5) {
+                chip("OFF", isOn: s.ratchet == nil) { edit { $0.ratchet = nil } }
+                chip("×2", isOn: s.ratchet == 2) { edit { $0.ratchet = 2 } }
+                chip("×3", isOn: s.ratchet == 3) { edit { $0.ratchet = 3 } }
+                chip("×4", isOn: s.ratchet == 4) { edit { $0.ratchet = 4 } }
+            }
+
+            // Trig condition — FILL refers to the FILL key in the toolbar.
+            // Compact widths have no FILL key (no toolbar room, same rule
+            // as the lane label), so they don't offer conditions that
+            // could never fire there.
+            MicroLabel("Condition")
+            let conditions: [(String, Int?)] = hSizeClass == .compact
+                ? [("ALL", nil), ("1ST", 6), ("¬1ST", 7),
+                   ("1:2", 3), ("2:2", 4), ("1:4", 5)]
+                : [("ALL", nil), ("FILL", 1), ("¬FILL", 2), ("1ST", 6),
+                   ("¬1ST", 7), ("1:2", 3), ("2:2", 4), ("1:4", 5)]
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5),
+                                     count: 4),
+                      spacing: 5) {
+                ForEach(conditions, id: \.0) { label, code in
+                    chip(label, isOn: s.condition == code) {
+                        edit { $0.condition = code }
+                    }
+                }
+            }
+
             Button {
                 Haptics.tick()
                 edit {
                     $0.velocity = nil; $0.probability = nil
                     $0.nudge = nil; $0.gate = nil
+                    $0.ratchet = nil; $0.condition = nil
                 }
             } label: {
                 Text("CLEAR LOCKS")
@@ -724,17 +816,24 @@ private struct StepEditorPopover: View {
             .buttonStyle(.plain)
         }
         .padding(12)
+        }
         .frame(width: 250)
     }
 
     private func gateChip(_ label: String, _ value: Double?) -> some View {
-        let isOn = s.gate == value
-        return Button {
+        chip(label, isOn: s.gate == value) { edit { $0.gate = value } }
+    }
+
+    private func chip(_ label: String, isOn: Bool,
+                      action: @escaping () -> Void) -> some View {
+        Button {
             Haptics.tick()
-            edit { $0.gate = value }
+            action()
         } label: {
             Text(label)
                 .font(.system(size: 10, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(isOn ? Color.wvuGold : .primary.opacity(0.55))
                 .frame(maxWidth: .infinity)
                 .frame(height: 24)
