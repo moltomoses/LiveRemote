@@ -437,6 +437,22 @@ private struct StepGrid: View {
     /// Last step the paint stroke touched, so a haptic ticks once per cell
     /// crossed (a tactile ratchet) rather than on every gesture sample.
     @State private var lastPaintedStep: Int?
+    /// Touch-down bookkeeping: nothing fires until the gesture declares
+    /// itself — movement paints, a quick lift toggles, stillness for the
+    /// hold interval opens the step editor. The lane is captured at
+    /// touch-down so a second finger switching lanes mid-press can't
+    /// retarget the toggle or the editor.
+    @State private var pressStart: (lane: Int, step: Int, location: CGPoint)?
+    @State private var holdTask: DispatchWorkItem?
+    /// Non-nil while the step editor popover is up; carries the cell's
+    /// rect so the popover arrow points at the held step.
+    @State private var editingStep: EditingStep?
+
+    struct EditingStep: Identifiable {
+        let id: Int
+        let lane: Int
+        let rect: CGRect
+    }
 
     private var pageCount: Int { seq.stepCount > 32 ? 2 : 1 }
     /// All-bars mode lays the 64 steps out as 4 rows of 16 — one bar per row.
@@ -475,33 +491,101 @@ private struct StepGrid: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
-                // Tap toggles a cell; dragging paints every cell the finger
-                // crosses with the first cell's flipped state.
+                // Tap toggles a cell (on lift), dragging paints every cell
+                // the finger crosses with the first cell's flipped state,
+                // and holding still opens the step editor. Nothing fires on
+                // touch-down — the gesture declares itself first.
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
-                            let x = value.location.x - originX
-                            let y = value.location.y - originY
-                            guard x >= 0, y >= 0 else { return }
-                            let col = Int(x / (side + spacing))
-                            let row = Int(y / (side + spacing))
-                            guard col < columns, row < rows else { return }
-                            let step = (showingAll ? 0 : page * 32) + row * columns + col
-                            guard step < seq.stepCount else { return }
+                            guard editingStep == nil else { return }
+                            // A system-cancelled touch (alert mid-press)
+                            // never delivers onEnded; a fresh gesture with
+                            // a different start point flushes stale state
+                            // so it can't repaint or mis-toggle.
+                            if let start = pressStart, start.location != value.startLocation {
+                                holdTask?.cancel()
+                                holdTask = nil
+                                pressStart = nil
+                                paintValue = nil
+                                lastPaintedStep = nil
+                            }
+                            func stepAt(_ p: CGPoint) -> (step: Int, rect: CGRect)? {
+                                let x = p.x - originX, y = p.y - originY
+                                guard x >= 0, y >= 0 else { return nil }
+                                let col = Int(x / (side + spacing))
+                                let row = Int(y / (side + spacing))
+                                guard col < columns, row < rows else { return nil }
+                                let step = (showingAll ? 0 : page * 32) + row * columns + col
+                                guard step < seq.stepCount else { return nil }
+                                return (step, CGRect(x: originX + CGFloat(col) * (side + spacing),
+                                                     y: originY + CGFloat(row) * (side + spacing),
+                                                     width: side, height: side))
+                            }
+                            if pressStart == nil {
+                                guard let hit = stepAt(value.location) else { return }
+                                let lane = seq.selectedLane
+                                pressStart = (lane, hit.step, value.startLocation)
+                                let token = value.startLocation
+                                let task = DispatchWorkItem {
+                                    // Still the same press, hasn't painted:
+                                    // hold wins
+                                    guard pressStart?.location == token,
+                                          paintValue == nil else { return }
+                                    Haptics.tick()
+                                    editingStep = EditingStep(id: hit.step, lane: lane,
+                                                              rect: hit.rect)
+                                    pressStart = nil
+                                    holdTask = nil
+                                }
+                                holdTask = task
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45,
+                                                              execute: task)
+                                return
+                            }
                             if paintValue == nil {
-                                paintValue = !seq.pattern[seq.selectedLane][step]
+                                guard let start = pressStart else { return }
+                                let dx = value.location.x - start.location.x
+                                let dy = value.location.y - start.location.y
+                                // 8pt slop before a press becomes a paint
+                                guard dx * dx + dy * dy > 64 else { return }
+                                holdTask?.cancel()
+                                holdTask = nil
+                                paintValue = !seq.pattern[start.lane][start.step].on
                                 seq.recordUndoSnapshot()   // one undo step per stroke
-                            }
-                            if step != lastPaintedStep {
+                                seq.setStep(lane: start.lane, step: start.step,
+                                            on: paintValue ?? true)
+                                lastPaintedStep = start.step
                                 Haptics.tick()
-                                lastPaintedStep = step
                             }
-                            if let paintValue {
-                                seq.setStep(lane: seq.selectedLane, step: step, on: paintValue)
+                            if let paintValue, let start = pressStart,
+                               let hit = stepAt(value.location) {
+                                if hit.step != lastPaintedStep {
+                                    Haptics.tick()
+                                    lastPaintedStep = hit.step
+                                }
+                                seq.setStep(lane: start.lane, step: hit.step,
+                                            on: paintValue)
                             }
                         }
-                        .onEnded { _ in paintValue = nil; lastPaintedStep = nil }
+                        .onEnded { _ in
+                            holdTask?.cancel()
+                            holdTask = nil
+                            if paintValue == nil, let start = pressStart {
+                                // Quick lift: the tap toggle
+                                Haptics.tick()
+                                seq.toggle(lane: start.lane, step: start.step)
+                            }
+                            pressStart = nil
+                            paintValue = nil
+                            lastPaintedStep = nil
+                        }
                 )
+                .popover(item: $editingStep,
+                         attachmentAnchor: .rect(.rect(editingStep?.rect ?? .zero))) { edit in
+                    StepEditorPopover(lane: edit.lane, step: edit.id)
+                        .presentationCompactAdaptation(.popover)
+                }
             }
             .frame(height: gridHeight)
 
@@ -550,15 +634,175 @@ private struct StepGrid: View {
     }
 }
 
+/// Hold-to-edit parameter locks for one step: velocity, chance, nudge,
+/// and gate override, each falling back to the pad/lane default when
+/// cleared. One undo snapshot per editor session, taken on first change.
+private struct StepEditorPopover: View {
+    @Environment(SequencerEngine.self) private var seq
+    let lane: Int
+    let step: Int
+    @State private var undoRecorded = false
+
+    private var s: SeqStep { seq.stepValue(lane: lane, step: step) }
+
+    private func edit(_ change: @escaping (inout SeqStep) -> Void) {
+        seq.editStep(lane: lane, step: step, recordUndo: !undoRecorded, change)
+        undoRecorded = true
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                MicroLabel("Step \(step + 1)")
+                Spacer()
+                Button {
+                    Haptics.tick()
+                    edit { $0.on.toggle() }
+                } label: {
+                    Text(s.on ? "ON" : "OFF")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(s.on ? Color.black.opacity(0.85)
+                                              : .primary.opacity(0.6))
+                        .frame(width: 52, height: 26)
+                        .background {
+                            if s.on {
+                                RoundedRectangle(cornerRadius: 6).fill(Color.wvuGold)
+                            } else {
+                                KeycapSurface(corner: 6)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+
+            LockSlider(label: "Velocity",
+                       display: s.velocity.map(String.init) ?? "PAD",
+                       locked: s.velocity != nil,
+                       fraction: Double((s.velocity ?? 100) - 1) / 126.0) { f in
+                edit { $0.velocity = 1 + Int((f * 126).rounded()) }
+            }
+            LockSlider(label: "Chance",
+                       display: s.probability.map { "\(Int(($0 * 100).rounded()))%" } ?? "100%",
+                       locked: s.probability != nil,
+                       fraction: s.probability ?? 1) { f in
+                // Snapping the slider to the top clears the lock
+                edit { $0.probability = f >= 0.995 ? nil : max(0.05, f) }
+            }
+            LockSlider(label: "Nudge",
+                       display: s.nudge.map { "\($0 > 0 ? "+" : "")\(Int(($0 * 100).rounded()))%" } ?? "0%",
+                       locked: s.nudge != nil,
+                       fraction: ((s.nudge ?? 0) + 0.5)) { f in
+                let v = (f - 0.5).rounded(toPlaces: 2)
+                edit { $0.nudge = abs(v) < 0.015 ? nil : min(max(v, -0.5), 0.5) }
+            }
+
+            MicroLabel("Gate")
+            HStack(spacing: 5) {
+                gateChip("LANE", nil)
+                gateChip("STAB", 0)
+                gateChip("½", 0.5)
+                gateChip("1", 1)
+                gateChip("2", 2)
+                gateChip("4", 4)
+            }
+
+            Button {
+                Haptics.tick()
+                edit {
+                    $0.velocity = nil; $0.probability = nil
+                    $0.nudge = nil; $0.gate = nil
+                }
+            } label: {
+                Text("CLEAR LOCKS")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(0.8)
+                    .foregroundStyle(.primary.opacity(0.65))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
+                    .background(KeycapSurface(corner: 6))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .frame(width: 250)
+    }
+
+    private func gateChip(_ label: String, _ value: Double?) -> some View {
+        let isOn = s.gate == value
+        return Button {
+            Haptics.tick()
+            edit { $0.gate = value }
+        } label: {
+            Text(label)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(isOn ? Color.wvuGold : .primary.opacity(0.55))
+                .frame(maxWidth: .infinity)
+                .frame(height: 24)
+                .background {
+                    if isOn { LEDWell(corner: 5) } else { KeycapSurface(corner: 5) }
+                }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// One lock row: label, LED value readout (gold while locked), and an
+/// absolute-drag slider — the ParamSlider idiom at popover scale.
+private struct LockSlider: View {
+    let label: String
+    let display: String
+    let locked: Bool
+    let fraction: Double
+    let onChange: (Double) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                MicroLabel(label)
+                Spacer()
+                LEDText(display, size: 10, weight: .bold, dim: !locked)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(LEDWell(corner: 4))
+            }
+            GeometryReader { geo in
+                let w = geo.size.width
+                ZStack(alignment: .leading) {
+                    LEDTrack(level: min(max(fraction, 0), 1), thickness: 6)
+                    KeycapThumb(width: 14, height: 14)
+                        .offset(x: (w - 14) * CGFloat(min(max(fraction, 0), 1)))
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { g in
+                            onChange(Double(min(max(g.location.x / max(w, 1), 0), 1)))
+                        }
+                )
+            }
+            .frame(height: 18)
+        }
+    }
+}
+
+private extension Double {
+    func rounded(toPlaces places: Int) -> Double {
+        let factor = pow(10.0, Double(places))
+        return (self * factor).rounded() / factor
+    }
+}
+
 private struct StepCell: View {
     @Environment(SequencerEngine.self) private var seq
     let step: Int
     let side: CGFloat
 
-    private var isOn: Bool { seq.pattern[seq.selectedLane][step] }
+    private var stepData: SeqStep { seq.pattern[seq.selectedLane][step] }
+    private var isOn: Bool { stepData.on }
     private var othersActive: Bool {
         for lane in 0..<SequencerEngine.lanes where lane != seq.selectedLane {
-            if seq.pattern[lane][step] { return true }
+            if seq.pattern[lane][step].on { return true }
         }
         return false
     }
@@ -584,9 +828,13 @@ private struct StepCell: View {
             .fill(beatShade ? Self.beatDark : Self.beatDarker)
             .overlay {
                 if isOn {
+                    // Probability-locked steps render dimmer — "might fire"
+                    // reads at a glance. Opacity on the gradient keeps the
+                    // fill Equatable-diffable (perf rule below).
                     RoundedRectangle(cornerRadius: 6)
                         .fill(LinearGradient(colors: [.wvuGoldBright, .wvuGold],
                                              startPoint: .top, endPoint: .bottom))
+                        .opacity(stepData.probability != nil ? 0.55 : 1)
                     // Lit key catching the light along its top edge
                     RoundedRectangle(cornerRadius: 6)
                         .inset(by: 1)
@@ -609,6 +857,15 @@ private struct StepCell: View {
                     Circle()
                         .fill(isOn ? Color.black.opacity(0.55) : Color.wvuGold.opacity(0.85))
                         .frame(width: 6, height: 6)
+                        .padding(4)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                // Parameter-lock tick: this step carries per-step overrides
+                if stepData.hasLocks {
+                    Circle()
+                        .fill(isOn ? Color.black.opacity(0.5) : Color.wvuGold.opacity(0.7))
+                        .frame(width: 5, height: 5)
                         .padding(4)
                 }
             }
