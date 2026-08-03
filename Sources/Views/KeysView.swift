@@ -213,6 +213,7 @@ struct KeysView: View {
                     .helpTap(.keysMode)
                 learnButton
                 Spacer()
+                SelectedTrackBadge()
             }
             HStack(spacing: 8) {
                 ArpControlCluster(label: "Arp", style: .cycle)
@@ -268,6 +269,7 @@ struct KeysView: View {
             ArpRateChip(showsCycleControls: true)
 
             Spacer()
+            SelectedTrackBadge()
             editHint
 
             MicroLabel("Velocity")

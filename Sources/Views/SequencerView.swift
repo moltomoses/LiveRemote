@@ -137,7 +137,9 @@ struct SequencerView: View {
 
             // The lane name doesn't fit an iPhone-portrait toolbar; the
             // stopwatch/wand menus repeat it in their section headers.
+            // Same width budget keeps the track badge off narrow layouts.
             if !narrow {
+                SelectedTrackBadge()
                 MicroLabel("Lane")
                 LEDText(laneLabel, size: 12)
                     .minimumScaleFactor(0.7)

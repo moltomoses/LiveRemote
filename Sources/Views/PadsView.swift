@@ -155,7 +155,7 @@ struct PadsView: View {
         Group {
             if hSizeClass == .compact {
                 VStack(spacing: 8) {
-                    HStack { bankControls; Spacer() }
+                    HStack { bankControls; Spacer(); SelectedTrackBadge() }
                     HStack(spacing: 8) { velocityEditor }
                     HStack(spacing: 8) {
                         ArpControlCluster(label: "Repeat", style: .repeatAll)
@@ -292,6 +292,8 @@ struct PadsView: View {
 
     @ViewBuilder private func railContent(expanding: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            MicroLabel("Track")
+            SelectedTrackBadge()
             MicroLabel("Velocity")
             VStack(spacing: 10) {
                 LEDText("\(Int(chordMode ? velocity : editVelocity.wrappedValue))",

@@ -85,3 +85,51 @@ struct ContentView: View {
             .accessibilityHidden(selectedTab != index)
     }
 }
+
+/// Compact LED chip naming the resolved selected track — the destination
+/// everything the play surfaces send lands on. Colored swatch = the
+/// track's Live color; tap for a track menu. Shared by Pads, Keys, Seq.
+struct SelectedTrackBadge: View {
+    @Environment(LiveController.self) private var live
+
+    var body: some View {
+        let resolved = live.resolvedSelectedTrack
+        let track = live.tracks.first(where: { $0.id == resolved })
+        Menu {
+            ForEach(live.tracks) { t in
+                Button {
+                    Haptics.tick()
+                    if live.selectedTrack != t.id {
+                        live.selectTrack(t.id)
+                    }
+                } label: {
+                    if t.id == resolved {
+                        Label(name(t), systemImage: "checkmark")
+                    } else {
+                        Text(name(t))
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(track?.color ?? Color.gray.opacity(0.4))
+                    .frame(width: 8, height: 8)
+                LEDText(track.map { name($0).uppercased() } ?? "NO TRACK",
+                        size: 11, weight: .bold, dim: track == nil)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 32)
+            .frame(maxWidth: 170)
+            .background(LEDWell(corner: 6))
+        }
+        .buttonStyle(.plain)
+        .helpTap(.trackBadge)
+    }
+
+    private func name(_ t: TrackState) -> String {
+        t.name.isEmpty ? "Track \(t.id + 1)" : t.name
+    }
+}

@@ -174,6 +174,9 @@ struct HelpInfo: Equatable {
     static let mixerDevices = HelpInfo(title: "Devices",
                                        tap: "The selected track's device chain. Tap a device to edit its parameters.")
 
+    static let trackBadge = HelpInfo(title: "Selected Track",
+                                     tap: "The track everything on this tab plays into — Live's selection, mirrored. Tap to switch tracks without leaving the tab.")
+
     // MARK: Perform
 
     static let performTracks = HelpInfo(title: "Perform Target",
