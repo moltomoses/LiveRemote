@@ -460,6 +460,18 @@ final class SequencerEngine {
         syncPlayback()
     }
 
+    /// Replaces one lane wholesale — the custom fill editor's live stamp,
+    /// which dials on/off flags while carrying step locks along rather
+    /// than resetting them like the one-shot fills. `recordUndo` is the
+    /// editor's choice, like `editStep`: one snapshot on its first
+    /// change, then live updates without flooding the undo stack.
+    func setLane(_ lane: Int, steps: [SeqStep], recordUndo: Bool = true) {
+        guard steps.count == Self.maxSteps else { return }
+        if recordUndo { recordUndoSnapshot() }
+        pattern[lane] = steps
+        syncPlayback()
+    }
+
     /// Random fill at the given hit density — a fresh roll every call.
     func fillLaneRandom(_ lane: Int, density: Double) {
         recordUndoSnapshot()

@@ -9,10 +9,21 @@ struct SequencerView: View {
     @Environment(\.horizontalSizeClass) private var hSizeClass
     /// Temp-file URL being offered by the .mid share sheet.
     @State private var midShare: MidShareItem?
+    /// Lane the custom fill editor targets; nil = closed. The wand menus
+    /// (toolbar and pad context menus) dismiss on tap, so this stable
+    /// ancestor owns the presentation.
+    @State private var customFill: CustomFillTarget?
 
     struct MidShareItem: Identifiable {
         let id = UUID()
         let url: URL
+    }
+
+    struct CustomFillTarget: Identifiable {
+        let lane: Int
+        /// Instrument name for the editor header (drum sample or chord).
+        let name: String
+        var id: Int { lane }
     }
 
     /// Writes the active pattern as a type-0 SMF into the temp directory
@@ -88,6 +99,12 @@ struct SequencerView: View {
             controls
             StepGrid()
                 .helpTap(.seqGrid)
+                // Anchored to the grid it stamps; raised by the wand
+                // menus, which dismiss before this state lands.
+                .popover(item: $customFill) { target in
+                    CustomFillEditor(lane: target.lane, name: target.name)
+                        .presentationCompactAdaptation(.popover)
+                }
             Divider()
                 .overlay(Color.wvuGold.opacity(0.18))
             bankRow
@@ -240,7 +257,10 @@ struct SequencerView: View {
 
             // Auto-fill the selected lane at a fixed rate (hi-hat workflow)
             Menu {
-                LaneFillMenuContent(lane: seq.selectedLane)
+                LaneFillMenuContent(lane: seq.selectedLane) {
+                    customFill = CustomFillTarget(lane: seq.selectedLane,
+                                                  name: laneLabel)
+                }
             } label: {
                 Image(systemName: "wand.and.stars")
                     .frame(width: narrow ? 36 : 44, height: 36)
@@ -368,7 +388,13 @@ struct SequencerView: View {
                             SeqChordPadButton(slot: i,
                                               chord: chords.indices.contains(i) ? chords[i] : nil,
                                               side: side,
-                                              velocity: UInt8(max(1, min(velocity, 127))))
+                                              velocity: UInt8(max(1, min(velocity, 127))),
+                                              onCustomFill: {
+                                                  customFill = CustomFillTarget(
+                                                      lane: SequencerEngine.chordLaneBase + i,
+                                                      name: (chords.indices.contains(i) ? chords[i]?.name : nil)
+                                                          ?? "Chord \(i + 1)")
+                                              })
                         }
                     }
                     .frame(width: side * 4 + spacing * 3)
@@ -414,7 +440,12 @@ struct SequencerView: View {
                                              instrumentName: padNames.isEmpty ? live.activeInstrumentName : nil,
                                              hasDrumRack: !padNames.isEmpty),
                                          side: side,
-                                         velocity: UInt8(max(1, min(velocities[note] ?? Int(velocity), 127))))
+                                         velocity: UInt8(max(1, min(velocities[note] ?? Int(velocity), 127))),
+                                         onCustomFill: {
+                                             customFill = CustomFillTarget(
+                                                 lane: lane,
+                                                 name: padNames[note] ?? NoteNames.name(note))
+                                         })
                                 // Scale lock: same dim/root treatment as
                                 // the Pads tab, same mapping.
                                 .opacity(!ScaleStore.shared.inKey
@@ -671,6 +702,9 @@ private struct LaneFillMenuContent: View {
     let lane: Int
     /// Menu header naming the target instrument (pads pass their name).
     var title: String?
+    /// Opens the custom fill editor for this lane (the presenting
+    /// ancestor's job — menus dismiss on tap); nil hides the entry.
+    var onCustomFill: (() -> Void)?
 
     var body: some View {
         if let title {
@@ -685,6 +719,13 @@ private struct LaneFillMenuContent: View {
             Button("Offbeat 1/16s") { seq.fillLane(lane, every: 2, offset: 1) }
             Button("Dotted 1/8 pulse") { seq.fillLane(lane, every: 3) }
             Button("Swung 1/16s") { seq.fillLane(lane, hits: [0, 3], cycle: 4) }
+            if let onCustomFill {
+                Button {
+                    onCustomFill()
+                } label: {
+                    Label("Custom fill…", systemImage: "slider.horizontal.3")
+                }
+            }
         }
         Section("Grooves") {
             Button("Backbeat — beats 2 & 4 (snare)") {
@@ -740,6 +781,168 @@ private struct LaneFillMenuContent: View {
         Section {
             Button("Clear lane", role: .destructive) { seq.clearLane(lane) }
         }
+    }
+}
+
+/// The wand's "Custom fill…" editor: a hit every N steps, shifted late by
+/// any amount — the generalized form of the fill presets (every 4 shifted
+/// 2 = offbeat 1/8 hats). Changes stamp the lane live, audible mid-
+/// playback, on ONE undo snapshot per session (the `editStep` pattern),
+/// so undo restores the pre-editor groove in a single step. Unlike the
+/// one-shot fills, stamps carry each step's locks over from the
+/// pre-session lane — setStep's "repainting restores the old feel",
+/// lane-wide — so dialing away and back is a perfect round trip.
+private struct CustomFillEditor: View {
+    @Environment(SequencerEngine.self) private var seq
+    let lane: Int
+    /// Instrument name for the header (drum sample or chord).
+    let name: String
+    @State private var interval = 4
+    @State private var shift = 0
+    @State private var undoRecorded = false
+    /// The lane as it stood when the editor opened — the lock donor for
+    /// every stamp, and what seeding reads.
+    @State private var original: [SeqStep] = []
+
+    private static let maxInterval = 16
+
+    /// Musical name for the pulse where one exists on the 1/16 grid.
+    private var intervalLabel: String {
+        let names = [1: "1/16", 2: "1/8", 3: "1/8 dot", 4: "1/4",
+                     6: "1/4 dot", 8: "1/2", 12: "1/2 dot", 16: "1 bar"]
+        if let n = names[interval] { return "\(interval) · \(n)" }
+        return "\(interval) steps"
+    }
+
+    private func apply() {
+        if original.isEmpty { original = seq.pattern[lane] }
+        let target = original.enumerated().map { s, step in
+            var step = step
+            step.on = s % interval == shift
+            return step
+        }
+        // editStep's no-op rule, lane-wide: a stamp that changes nothing
+        // must not burn the undo snapshot.
+        guard target != seq.pattern[lane] else { return }
+        seq.setLane(lane, steps: target, recordUndo: !undoRecorded)
+        undoRecorded = true
+    }
+
+    /// Seed from the lane when it already holds a pure every-N fill, so
+    /// the editor opens showing the groove that's playing (and a preset
+    /// like "Offbeat 1/8s" reads back as every 4, shift 2). Matched over
+    /// the FULL 64 steps — the visible prefix alone aliases long cycles
+    /// (a 16-step window reads 16/+8 as 9/+8) and a stamp at the aliased
+    /// cycle would corrupt the hidden tail. Smallest interval wins:
+    /// all-on is 1/16s, not 16 aligned one-bar pulses.
+    private func seedFromLane() {
+        let steps = original.map(\.on)
+        guard steps.contains(true) else { return }
+        for candidate in 1...Self.maxInterval {
+            for phase in 0..<candidate
+            where steps.indices.allSatisfy({ steps[$0] == ($0 % candidate == phase) }) {
+                interval = candidate
+                shift = phase
+                return
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                MicroLabel("Custom Fill")
+                Spacer()
+                Text(name)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            stepperRow("Every", value: intervalLabel,
+                       canDec: interval > 1,
+                       canInc: interval < Self.maxInterval,
+                       dec: {
+                           interval -= 1
+                           if shift > interval - 1 { shift = interval - 1 }
+                           apply()
+                       },
+                       inc: {
+                           interval += 1
+                           apply()
+                       })
+            stepperRow("Shift", value: shift == 0 ? "on beat" : "+\(shift)",
+                       canDec: shift > 0,
+                       canInc: shift < interval - 1,
+                       dec: { shift -= 1; apply() },
+                       inc: { shift += 1; apply() })
+
+            // First bar of the result — the pattern repeats every
+            // `interval` steps across all 4 bars.
+            HStack(spacing: 3) {
+                ForEach(0..<16, id: \.self) { i in
+                    if i > 0 && i % 4 == 0 {
+                        Color.clear.frame(width: 3, height: 1)
+                    }
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(Color.wvuLEDInk.opacity(
+                            i % interval == shift ? 1 : 0.15))
+                        .shadow(color: i % interval == shift
+                                ? Color.wvuLEDInk.opacity(Bloom.opacity(0.8)) : .clear,
+                                radius: Bloom.radius(2.5))
+                        .frame(width: 9, height: 9)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(LEDWell(corner: 6))
+
+            Text("Stamps the whole lane as you dial — every \(interval) steps, "
+                 + (shift == 0 ? "on the beat." : "\(shift) step\(shift == 1 ? "" : "s") late.")
+                 + " One undo brings the old groove back.")
+                .font(.system(size: 9))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(width: 250)
+        .onAppear {
+            original = seq.pattern[lane]
+            seedFromLane()
+        }
+    }
+
+    private func stepperRow(_ label: String, value: String,
+                            canDec: Bool, canInc: Bool,
+                            dec: @escaping () -> Void,
+                            inc: @escaping () -> Void) -> some View {
+        HStack(spacing: 5) {
+            MicroLabel(label)
+                .frame(width: 40, alignment: .leading)
+            stepKey("minus", enabled: canDec, action: dec)
+            LEDText(value, size: 12)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity)
+                .frame(height: 28)
+                .background(LEDWell(corner: 6))
+            stepKey("plus", enabled: canInc, action: inc)
+        }
+    }
+
+    private func stepKey(_ icon: String, enabled: Bool,
+                         action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tick()
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.caption.bold())
+                .foregroundStyle(.primary.opacity(enabled ? 0.7 : 0.25))
+                .frame(width: 40, height: 28)
+                .background(KeycapSurface(corner: 6))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 }
 
@@ -1250,6 +1453,8 @@ private struct SeqPadButton: View {
     var icon: DrumClass?
     let side: CGFloat
     let velocity: UInt8
+    /// Forwarded to the wand context menu's "Custom fill…" entry.
+    var onCustomFill: (() -> Void)?
     @State private var pressed = false
     @State private var noteOnTime: Date?
     /// Pending minimum-gate off; a re-press cancels it (see PadButton).
@@ -1345,7 +1550,8 @@ private struct SeqPadButton: View {
             // releases the audition note (touchesCancelled → onUp).
             .contextMenu {
                 LaneFillMenuContent(lane: lane,
-                                    title: sampleName ?? NoteNames.name(note))
+                                    title: sampleName ?? NoteNames.name(note),
+                                    onCustomFill: onCustomFill)
             }
     }
 }
@@ -1384,6 +1590,8 @@ private struct SeqChordPadButton: View {
     let chord: StoredChord?
     let side: CGFloat
     let velocity: UInt8
+    /// Forwarded to the wand context menu's "Custom fill…" entry.
+    var onCustomFill: (() -> Void)?
     @State private var pressed = false
     @State private var noteOnTime: Date?
     /// Pending minimum-gate offs; a re-press cancels them (see PadButton).
@@ -1459,7 +1667,8 @@ private struct SeqChordPadButton: View {
             // lane.
             .contextMenu {
                 LaneFillMenuContent(lane: lane,
-                                    title: chord?.name ?? "Chord \(slot + 1)")
+                                    title: chord?.name ?? "Chord \(slot + 1)",
+                                    onCustomFill: onCustomFill)
             }
     }
 }
