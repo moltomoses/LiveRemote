@@ -147,6 +147,43 @@ final class SequencerEngine {
         syncPlayback()
     }
 
+    /// Copies one slot's notes over another, then lands the edit target on
+    /// the destination — copy A to B and you are editing B, ready to vary it,
+    /// with the gold outline confirming where the copy landed.
+    ///
+    /// Routing through `selectPattern` is what makes this undoable, and is the
+    /// reason it isn't the obvious `slots[to] = slots[from]`. A Snapshot only
+    /// carries the ACTIVE slot, so writing straight into an inactive slot
+    /// would be permanently un-undoable — and undo is the only safety net this
+    /// app gives a destructive edit.
+    func copyPattern(from source: Int, to destination: Int) {
+        let range = 0..<Self.patternSlots
+        guard source != destination,
+              range.contains(source), range.contains(destination) else { return }
+        // Read the source BEFORE switching: the active slot's live contents
+        // live in `pattern`/`stepCount`, not in `slots`.
+        let copied: SeqPattern
+        if source == activeSlot {
+            copied = SeqPattern(steps: pattern, stepCount: stepCount)
+        } else if let stored = slots[source] {
+            copied = stored
+        } else {
+            // Never-used source: copying it clears the destination, which is
+            // the same thing the slot sounds like today.
+            copied = SeqPattern(
+                steps: Array(repeating: Array(repeating: SeqStep(), count: Self.maxSteps),
+                             count: Self.lanes),
+                stepCount: stepCount)
+        }
+        // No-ops when the destination is already active, which is exactly
+        // right — we are then already editing the slot being overwritten.
+        selectPattern(destination)
+        recordUndoSnapshot()
+        pattern = copied.steps
+        stepCount = copied.stepCount
+        syncPlayback()
+    }
+
     /// Whether a slot has any active step (drives the chips' dimming).
     func slotHasSteps(_ slot: Int) -> Bool {
         if slot == activeSlot { return hasAnySteps }
