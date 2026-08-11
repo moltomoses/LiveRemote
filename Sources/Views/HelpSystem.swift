@@ -141,7 +141,8 @@ struct HelpInfo: Equatable {
     static let seqGrid = HelpInfo(title: "Step Grid",
                                   tap: "Tap a cell to toggle a step; drag to paint a run; hold a cell to open its step editor — per-step velocity, chance, nudge, gate, ratchet, and trig condition. A top-corner dot means other lanes also hit that step; a bottom-corner dot marks per-step locks, and a dimmed step fires by chance.")
     static let seqPatterns = HelpInfo(title: "Patterns",
-                                      tap: "Four pattern slots — tap to switch what you're editing (and hearing, when no chain runs). Gold fill = sounding now; gold outline = editing. The link key builds a chain: patterns play in order, switch at boundaries, and loop.")
+                                      tap: "Four pattern slots — tap to switch what you're editing (and hearing, when no chain runs). Gold fill = sounding now; gold outline = editing; a dim letter means the slot is still empty. The link key builds a chain: patterns play in order, switch at boundaries, and loop.",
+                                      hold: "Hold a slot to copy it over another — good for chaining, where B starts as a copy of A and you vary it from there. The destination's pattern is replaced and you land on it, ready to edit; undo brings it back.")
     static let seqFill = HelpInfo(title: "Fill",
                                   tap: "Hold it down: steps conditioned on FILL play, ¬FILL steps drop out. Wire a busy variation onto FILL steps and lean on this key for turnarounds.")
     static let seqPads = HelpInfo(title: "Lane Picker",

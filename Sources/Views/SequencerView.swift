@@ -993,6 +993,24 @@ private struct PatternChips: View {
                         }
                 }
                 .buttonStyle(.plain)
+                // Hold a slot to stamp it over another — the wand-menu idiom,
+                // which attaches cleanly here because the chips are plain
+                // Buttons with no touch layer to reconcile.
+                .contextMenu {
+                    Section(letter) { EmptyView() }
+                    Section("Copy to") {
+                        ForEach(Array(0..<SequencerEngine.patternSlots).filter { $0 != i },
+                                id: \.self) { dest in
+                            let destLetter = String(Character(UnicodeScalar(UInt8(65 + dest))))
+                            let occupied = seq.slotHasSteps(dest)
+                            Button(occupied ? "\(destLetter) — replace" : destLetter,
+                                   role: occupied ? .destructive : nil) {
+                                Haptics.tick()
+                                seq.copyPattern(from: i, to: dest)
+                            }
+                        }
+                    }
+                }
             }
             Button {
                 Haptics.tick()
