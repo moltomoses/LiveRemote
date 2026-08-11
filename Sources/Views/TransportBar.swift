@@ -599,14 +599,10 @@ struct TransportBar: View {
     /// display-only. Collapses to BPM-only at tier 1.
     private var tempoControl: some View {
         HStack(spacing: tier >= 2 ? 4 : 2) {
-            Button { live.setTempo(live.tempo - 1) } label: {
-                Image(systemName: "minus")
-                    .font(.caption.bold())
-                    .frame(width: bridge ? 30 : wide ? 30 : tier >= 2 ? 22 : 18, height: barHeight)
-                    .foregroundStyle(.primary)
-                    .keycap()
-            }
-            .helpTap(.tempo)
+            TempoNudgeKey(symbol: "minus", direction: -1,
+                          width: bridge ? 30 : wide ? 30 : tier >= 2 ? 22 : 18,
+                          height: barHeight, font: .caption.bold())
+                .helpTap(.tempo)
 
             HStack(spacing: 8) {
                 if tier >= 2 {
@@ -679,14 +675,10 @@ struct TransportBar: View {
             .frame(height: tier >= 2 ? 44 : 34)
             .background(LEDWell(corner: 8))
 
-            Button { live.setTempo(live.tempo + 1) } label: {
-                Image(systemName: "plus")
-                    .font(.caption.bold())
-                    .frame(width: bridge ? 30 : wide ? 30 : tier >= 2 ? 22 : 18, height: barHeight)
-                    .foregroundStyle(.primary)
-                    .keycap()
-            }
-            .helpTap(.tempo)
+            TempoNudgeKey(symbol: "plus", direction: 1,
+                          width: bridge ? 30 : wide ? 30 : tier >= 2 ? 22 : 18,
+                          height: barHeight, font: .caption.bold())
+                .helpTap(.tempo)
         }
         // The control swaps between inline and overlay positions; teardown
         // mid-drag skips onEnded, so clear the drag baseline here or the next
@@ -713,14 +705,9 @@ struct TransportBar: View {
     /// pickers.
     private var bridgeTempoModule: some View {
         HStack(spacing: 6) {
-            Button { live.setTempo(live.tempo - 1) } label: {
-                Image(systemName: "minus")
-                    .font(.body.bold())
-                    .frame(width: wide ? 34 : 30, height: 68)
-                    .foregroundStyle(.primary)
-                    .keycap()
-            }
-            .helpTap(.tempo)
+            TempoNudgeKey(symbol: "minus", direction: -1,
+                          width: wide ? 34 : 30, height: 68, font: .body.bold())
+                .helpTap(.tempo)
 
             VStack(spacing: 2) {
                 VStack(spacing: 0) {
@@ -788,14 +775,9 @@ struct TransportBar: View {
             .frame(width: wide ? 260 : 224, height: 94)
             .background(LEDWell(corner: 10))
 
-            Button { live.setTempo(live.tempo + 1) } label: {
-                Image(systemName: "plus")
-                    .font(.body.bold())
-                    .frame(width: wide ? 34 : 30, height: 68)
-                    .foregroundStyle(.primary)
-                    .keycap()
-            }
-            .helpTap(.tempo)
+            TempoNudgeKey(symbol: "plus", direction: 1,
+                          width: wide ? 34 : 30, height: 68, font: .body.bold())
+                .helpTap(.tempo)
         }
         // Same teardown rule as the classic module: layout swaps mid-drag
         // skip onEnded, so clear the scrub baseline here (its own — never
@@ -830,6 +812,55 @@ struct TransportBar: View {
         let average = intervals.reduce(0, +) / Double(intervals.count)
         guard average > 0 else { return }
         live.setTempo(Float(60.0 / average))
+    }
+}
+
+/// − / + tempo keycap: one BPM on press, then auto-repeat while held.
+///
+/// Each instance owns its own baseline, which is what makes this safe when
+/// the classic and bridge modules briefly coexist during a rotation swap —
+/// there is no shared state for an outgoing view's late teardown to clear
+/// out from under the incoming one.
+private struct TempoNudgeKey: View {
+    @Environment(LiveController.self) private var live
+    let symbol: String
+    let direction: Float
+    let width: CGFloat
+    let height: CGFloat
+    let font: Font
+
+    /// Captured at touch-down. Live echoes the tempo back about a tick after
+    /// every set, so a repeat that re-read live.tempo each step would
+    /// increment from a stale value and visibly stall or back up. The BPM
+    /// scrub already takes a baseline for the same reason.
+    @State private var base: Float?
+
+    var body: some View {
+        HoldRepeatKey { step in
+            if step == 0 { base = live.tempo }
+            // One tick on press, then a detent every 5 BPM — ticking every
+            // step at the repeat rate reads as a continuous buzz.
+            if step == 0 || step % 5 == 0 { Haptics.tick() }
+            let before = live.tempo
+            live.setTempo((base ?? live.tempo) + direction * Float(step + 1))
+            // setTempo clamps to 20…999. Once the rail pins the value there
+            // is nothing new to send, so stop instead of repeating identical
+            // sets — each one still costs Live a setattr, an echo and a log
+            // write.
+            return live.tempo != before
+        } onRelease: {
+            // UDP here is unacked. If the last datagram of a hold is dropped,
+            // Live sits a step behind and its next echo quietly undoes the
+            // final nudge — so restate the settled value once on release.
+            if base != nil { live.setTempo(live.tempo) }
+            base = nil
+        } label: { pressed in
+            Image(systemName: symbol)
+                .font(font)
+                .frame(width: width, height: height)
+                .foregroundStyle(.primary)
+                .keycap(active: pressed)
+        }
     }
 }
 

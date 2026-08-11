@@ -181,6 +181,11 @@ final class LiveController {
     /// heartbeat polls inside this window are the user's own edit bouncing
     /// back — applying them mid-drag makes the slider fight the finger.
     private var warpSetTimes: [String: Date] = [:]
+    /// Same guard, for tempo. Live's listener fires on every set and the
+    /// reply lands about a tick later carrying a value the finger has already
+    /// moved past, so an ungated echo makes the BPM readout stutter — or, on
+    /// a held − / +, increment from a stale base and stall.
+    private var tempoSetTime = Date.distantPast
 
     static let maxScenes = 24
 
@@ -465,6 +470,7 @@ final class LiveController {
 
     func setTempo(_ bpm: Float) {
         tempo = min(max(bpm, 20), 999)
+        tempoSetTime = Date()
         osc.send("/live/song/set/tempo", [.float(tempo)])
     }
 
@@ -1189,7 +1195,11 @@ final class LiveController {
         case "/live/song/get/is_playing":
             isPlaying = args.first?.boolValue ?? false
         case "/live/song/get/tempo":
-            tempo = args.first?.floatValue ?? tempo
+            // Inside the window this is our own set bouncing back; applying it
+            // would fight the finger. Same 0.3 s the warp editor uses.
+            if Date().timeIntervalSince(tempoSetTime) > 0.3 {
+                tempo = args.first?.floatValue ?? tempo
+            }
         case "/live/song/get/metronome":
             metronome = args.first?.boolValue ?? false
         case "/live/song/get/record_mode":
