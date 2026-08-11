@@ -86,7 +86,8 @@ struct HelpInfo: Equatable {
     static let save = HelpInfo(title: "Save Set",
                                tap: "Saves the Live set on the Mac.")
     static let tempo = HelpInfo(title: "Tempo",
-                                tap: "− / + nudge by 1 BPM. Drag the number to scrub, tap it to type a BPM.")
+                                tap: "− / + nudge by 1 BPM. Drag the number to scrub, tap it to type a BPM.",
+                                hold: "Hold − / + to run the tempo up or down, speeding up as you hold.")
     static let tapTempo = HelpInfo(title: "Tap Tempo",
                                    tap: "Tap along in time — the spacing of your taps sets Live's tempo.")
     static let browser = HelpInfo(title: "Library Browser",

@@ -82,6 +82,88 @@ struct KeycapButtonStyle: ButtonStyle {
     }
 }
 
+// MARK: - Auto-repeat key
+
+/// A key that fires once on press and then auto-repeats while held.
+///
+/// `onStep` gets the step index — 0 for the initial press, then 1, 2, … for
+/// each repeat — and returns `false` to stop repeating (the value hit a
+/// limit, so there is nothing left to send). Passing the index rather than
+/// just re-firing lets callers accumulate from a baseline captured at
+/// touch-down instead of re-reading a value the network may have overwritten
+/// underneath them.
+///
+/// The repeat rate is capped at 10 steps/s on purpose. AbletonOSC drains its
+/// socket once per Live tick (100 ms), so a faster repeat buys no extra
+/// resolution and just doubles the echoes and the synchronous log writes on
+/// Live's control-surface thread.
+///
+/// Touch comes from a zero-distance DragGesture rather than
+/// `onLongPressGesture`, matching FillKey — a long-press recognizer swallows
+/// holds elsewhere in this app.
+struct HoldRepeatKey<Label: View>: View {
+    /// Quiet window before the repeat starts, so a normal tap stays one step.
+    var initialDelay: TimeInterval = 0.45
+    var interval: TimeInterval = 0.15
+    var fastInterval: TimeInterval = 0.1
+    var stepsBeforeFast = 8
+    var onStep: (Int) -> Bool
+    var onRelease: () -> Void = {}
+    @ViewBuilder var label: (Bool) -> Label
+
+    @State private var pressed = false
+    @State private var steps = 0
+    @State private var repeatTask: DispatchWorkItem?
+    /// Bumped on every begin/end so a tick already queued on the main queue
+    /// can't chain a new one after release — the same guard the engines use.
+    @State private var generation = 0
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        label(pressed)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in if !pressed { begin() } }
+                    .onEnded { _ in end() }
+            )
+            // A cancelled touch or a torn-down layout never delivers onEnded,
+            // and a surviving task would keep stepping forever.
+            .onDisappear { end() }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { end() } }
+            .accessibilityAddTraits(.isButton)
+    }
+
+    private func begin() {
+        pressed = true
+        steps = 0
+        generation &+= 1
+        if onStep(0) { schedule(after: initialDelay) }
+    }
+
+    private func schedule(after delay: TimeInterval) {
+        let token = generation
+        let work = DispatchWorkItem {
+            guard token == generation, pressed else { return }
+            steps += 1
+            guard onStep(steps) else { return }
+            schedule(after: steps >= stepsBeforeFast ? fastInterval : interval)
+        }
+        repeatTask = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func end() {
+        guard pressed else { return }
+        generation &+= 1
+        repeatTask?.cancel()
+        repeatTask = nil
+        pressed = false
+        steps = 0
+        onRelease()
+    }
+}
+
 // MARK: - LED display
 
 /// Inset display background — use as a `.background` behind LEDText.
