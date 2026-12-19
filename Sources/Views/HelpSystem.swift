@@ -133,7 +133,7 @@ struct HelpInfo: Equatable {
                                    tap: "Writes the pattern into a session clip on the selected track, step locks included — ratchets print as their sub-hits. Chance and condition steps print at 100%, every step, one pass: the clip is deterministic; the dice and the FILL key live in playback.",
                                    hold: "Hold: pick the target track, or share the pattern as a .mid file — works even without Live connected, at the current tempo.")
     static let seqGate = HelpInfo(title: "Gate & Swing",
-                                  tap: "How long each step's note holds on this lane — from a 50 ms stab to 4 beats. Swing below it is global: it delays every odd 16th, from subtle shuffle to full triplet, in playback and printed clips alike.")
+                                  tap: "How long each step's note holds on this lane — from a 50 ms stab to 4 bars. Swing below it is global: it delays every odd 16th, from subtle shuffle to full triplet, in playback and printed clips alike.")
     static let seqFills = HelpInfo(title: "Fills",
                                    tap: "Stamps a rhythm onto the selected lane — hats, claves, breaks, euclidean spreads, random fills. Custom fill dials any pulse: every N steps, shifted off the beat by any amount, applied live as you dial — the whole dialing session is one undo. Mutate flips a few steps at the chosen strength to evolve the groove; every preset fill or mutate is one undo.")
     static let seqClear = HelpInfo(title: "Clear",

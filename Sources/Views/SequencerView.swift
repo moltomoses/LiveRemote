@@ -227,7 +227,7 @@ struct SequencerView: View {
                     .background(LEDWell(corner: 6))
             }
 
-            // Per-lane note length: a drum stab up to a 4-beat sustain
+            // Per-lane note length: a drum stab up to a 4-bar sustain
             Menu {
                 Section("Note length — \(laneLabel)") {
                     gateButton("Stab (50 ms)", 0)
@@ -237,6 +237,8 @@ struct SequencerView: View {
                     gateButton("4 steps (1 beat)", 4)
                     gateButton("8 steps (2 beats)", 8)
                     gateButton("16 steps (4 beats)", 16)
+                    gateButton("32 steps (2 bars)", 32)
+                    gateButton("64 steps (4 bars)", 64)
                 }
                 // Global — delays every odd 16th at playback and in the
                 // printed clip; the grid stays straight underneath.
@@ -1233,13 +1235,16 @@ private struct StepEditorPopover: View {
             }
 
             MicroLabel("Gate")
-            HStack(spacing: 5) {
-                gateChip("LANE", nil)
-                gateChip("STAB", 0)
-                gateChip("½", 0.5)
-                gateChip("1", 1)
-                gateChip("2", 2)
-                gateChip("4", 4)
+            // Same lengths as the lane menu, in steps: two rows of five.
+            let gates: [(String, Double?)] = [
+                ("LANE", nil), ("STAB", 0), ("½", 0.5), ("1", 1), ("2", 2),
+                ("4", 4), ("8", 8), ("16", 16), ("32", 32), ("64", 64)]
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5),
+                                     count: 5),
+                      spacing: 5) {
+                ForEach(gates, id: \.0) { label, value in
+                    gateChip(label, value)
+                }
             }
 
             MicroLabel("Ratchet")

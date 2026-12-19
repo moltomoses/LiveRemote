@@ -213,7 +213,7 @@ final class SequencerEngine {
     // MARK: - Per-lane note length (gate)
 
     /// Gate per lane, in steps: 0 = drum stab (50 ms), 1 = one 16th,
-    /// 16 = 4 beats. Defaults: drums stab, chords one step.
+    /// 16 = 4 beats, up to 64 = 4 bars. Defaults: drums stab, chords one step.
     private var laneGates: [Int: Double] = {
         let dict = UserDefaults.standard.dictionary(forKey: "seqLaneGates") as? [String: Double] ?? [:]
         return Dictionary(uniqueKeysWithValues: dict.compactMap { k, v in Int(k).map { ($0, v) } })
@@ -312,7 +312,7 @@ final class SequencerEngine {
             s.velocity = s.velocity.map { max(1, min($0, 127)) }
             s.probability = s.probability.map { max(0.05, min($0, 1)) }
             s.nudge = s.nudge.map { max(-0.5, min($0, 0.5)) }
-            s.gate = s.gate.map { max(0, min($0, 16)) }
+            s.gate = s.gate.map { max(0, min($0, 64)) }
             s.ratchet = s.ratchet.flatMap { $0 < 2 ? nil : min($0, 4) }
             s.condition = s.condition.flatMap { (1...7).contains($0) ? $0 : nil }
             return s
