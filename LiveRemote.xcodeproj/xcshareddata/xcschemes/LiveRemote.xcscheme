@@ -39,6 +39,17 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "626B567B8EDA920B6AC3E31A"
+               BuildableName = "LiveRemoteTests.xctest"
+               BlueprintName = "LiveRemoteTests"
+               ReferencedContainer = "container:LiveRemote.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>
