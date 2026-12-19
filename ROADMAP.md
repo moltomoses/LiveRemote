@@ -16,13 +16,32 @@
      rail was built, then REVERTED same day on Matt's call (landscape row
      two too crowded); the arrangement ribbon strip stayed deleted, so the
      bridge is now just the two control rows. Locator access on the bridge
-     = the prev/next keys (hold next for the name list). -->
+     = the prev/next keys (hold next for the name list).
+     2026-08-02/03 session (PR #1 merged — per-track MIDI channel +
+     library-wide browser search — then eight local commits): mixer
+     routing controls — the CH chip became a full-width IN routing button
+     (port/channel/monitor popover over the fork's input_routing
+     endpoints, reads back the channel Live reports) plus an OUT twin and
+     send sliders A/B per strip (new /live/song/get/return_track_names
+     endpoint); PERFORM tab (7th tab between Mixer and Cmds: track/device
+     chips, eight macro encoder dials, assignable X/Y pad — all on the
+     existing device-param plumbing, no script changes); selected-track
+     badge (LED chip, Live color + name, tap for select-only track menu)
+     on Pads/Keys/Seq. Then the sequencer marathon: swing + euclidean
+     fills + lane mutate; the [[Bool]] -> SeqStep migration (M2's p-lock
+     item, now DONE below) with per-step velocity/chance/nudge/gate,
+     hold-a-cell step editor, legacy-save migration; ratchets +
+     Elektron-style trig conditions with a momentary FILL key (wide
+     layouts); pattern slots A-D with chaining + hold-a-pad wand menus.
+     NOTE: the Step-model migration shipped ahead of the unit tests
+     flagged above — that debt is still open. Main remaining sequencer
+     items: .mid export (M2) and scale lock (M3). -->
 
 # LiveRemote Retail Roadmap
 
 ## 1. Codebase readiness summary
 
-The core instrument mechanics are already retail-grade: a warmed, velocity-scaled haptics engine; a drift-free sequencer with absolute-deadline scheduling and 250 ms timestamped lookahead that absorbs Wi-Fi jitter; race-free playback snapshots; print-to-clip; and full mixer/session/browser coverage of Live. Pads rate 4/5 and Transport 4/5 on feel. What is NOT retail-ready falls into three buckets: (a) **first-run experience is nonexistent** — a buyer lands on silent pads with no explanation, setup instructions are static prose that assumes the developer's own Mac ("already installed", default OSC host is Matt's MBP hostname, a SELECT_TRACK debug hook in MixerView), and there is no first-run flag anywhere; (b) **failure/empty states are conflated** — Mixer and Session don't distinguish "not connected" from "empty set", and one hardcoded hint covers two unrelated MIDI failures; (c) **motion and confirmation polish is thin** — three animation sites in the entire app, everything else hard-snaps, and there is no success/error haptic vocabulary at all. The sequencer data model (`[[Bool]]`) is the main architectural ceiling for feature parity with touchAble/competing step sequencers. Connection resilience is in progress and is assumed to land with M1. Sound feedback is correctly absent — do not add it.
+The core instrument mechanics are already retail-grade: a warmed, velocity-scaled haptics engine; a drift-free sequencer with absolute-deadline scheduling and 250 ms timestamped lookahead that absorbs Wi-Fi jitter; race-free playback snapshots; print-to-clip; and full mixer/session/browser coverage of Live. Pads rate 4/5 and Transport 4/5 on feel. What is NOT retail-ready falls into three buckets: (a) **first-run experience is nonexistent** — a buyer lands on silent pads with no explanation, setup instructions are static prose that assumes the developer's own Mac ("already installed", default OSC host is Matt's MBP hostname, a SELECT_TRACK debug hook in MixerView), and there is no first-run flag anywhere; (b) **failure/empty states are conflated** — Mixer and Session don't distinguish "not connected" from "empty set", and one hardcoded hint covers two unrelated MIDI failures; (c) **motion and confirmation polish is thin** — three animation sites in the entire app, everything else hard-snaps, and there is no success/error haptic vocabulary at all. The sequencer data model was the main architectural ceiling for feature parity with touchAble/competing step sequencers; the 2026-08-03 `[[Bool]]` -> `SeqStep` migration removed it. Connection resilience is in progress and is assumed to land with M1. Sound feedback is correctly absent — do not add it.
 
 ## 2. Roadmap
 
@@ -42,8 +61,8 @@ The core instrument mechanics are already retail-grade: a warmed, velocity-scale
 
 | Item | Effort | Files |
 |---|---|---|
-| Sequencer per-step parameter locks: `Step` struct (velocity/probability/gate/nudge), old-save migration, probability roll in `tick`, nudge via existing timestamp offset, long-press step-edit popover + visual encoding on cells | L | `Sources/Core/SequencerEngine.swift` (pattern model, save/init, toggle, fills, snapshot, exportNotes, tick), `Sources/Views/SequencerView.swift` (StepCell, edit popover) |
-| MIDI .mid file export: type-0 SMF writer (~100 lines) over existing `exportNotes()`, ShareLink UI; picks up p-lock velocities for free once p-locks land | S | new SMF writer file, `Sources/Views/SequencerView.swift` (button beside print-to-clip) |
+| ✅ DONE 2026-08-03 — Sequencer per-step parameter locks: shipped as the `SeqStep` migration (velocity/chance/nudge/gate, legacy-save migration, hold-a-cell step editor, dimmed-fill/corner-dot cell encoding), and overshot the spec: ratchets, Elektron-style trig conditions + FILL key, swing/euclidean/mutate, pattern slots A–D with chaining, hold-a-pad wand menus | done | `Sources/Core/SequencerEngine.swift`, `Sources/Views/SequencerView.swift`, `Sources/Views/HelpSystem.swift` |
+| MIDI .mid file export: type-0 SMF writer (~100 lines) over existing `exportNotes()`, ShareLink UI; p-locks landed 8-03 and `exportNotes()` already mirrors velocity/gate/nudge, so the writer inherits them for free | S | new SMF writer file, `Sources/Views/SequencerView.swift` (button beside print-to-clip) |
 | Mixer snapshots + morph (vol/pan/mute): Codable snapshot of TrackState, interpolation ticker with OSC coalescing (10-15 Hz, skip unchanged, booleans at t=0.5), listener-echo suppression during glide, snapshot strip + morph slider UI | M | new model file, `Sources/Core/LiveController.swift` (:5-15, :422-432), `Sources/Views/MixerView.swift` (:23) |
 | Performance mode (UI lock): long-press unlock, gate arm/select/record-header/stop-all while leaving clip/scene fire live | S | `ContentView.swift`, `Sources/Views/MixerView.swift` (:81, :116-118), `Sources/Views/SessionView.swift` (:48-82, :157-167), `Sources/Views/TransportBar.swift` (lock toggle) |
 | Stacked-polyphony step visualization: precomputed per-step active-lane summary on engine, stacked dots/bars per cell colored by lane group | S | `Sources/Core/SequencerEngine.swift`, `Sources/Views/SequencerView.swift` (replace `othersActive`) |
@@ -59,7 +78,7 @@ The core instrument mechanics are already retail-grade: a warmed, velocity-scale
 | Scene names/colors in SessionView (scene rows are currently anonymous play buttons) | M | `Sources/Core/LiveController.swift` (new fetch), `Sources/Views/SessionView.swift` (:123-140) |
 | Mini piano-roll pattern overview row (chord lanes expanded to constituent notes) | M | `Sources/Views/SequencerView.swift` |
 
-Sequencing rationale: p-locks before scale lock (both want the richer Step/lane model); .mid export and stacked-viz are additive/zero-risk and can slot anywhere; onboarding closed-loop verification waits for M3 because the human-confirm step covers it acceptably at launch.
+Sequencing rationale: p-locks landed first (2026-08-03) and delivered the richer Step/lane model scale lock wants, so the main remaining sequencer items are .mid export (M2) and scale lock (M3), both of which now slot in cleanly; stacked-viz stays additive/zero-risk and can go anywhere; onboarding closed-loop verification waits for M3 because the human-confirm step covers it acceptably at launch.
 
 ## 3. Top 3 quick wins (one session each)
 
